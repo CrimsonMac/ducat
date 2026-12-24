@@ -100,6 +100,20 @@ class ControllerTest(unittest.TestCase):
         self.wait(lambda: controller.reader.problem)
         self.assertEqual(controller.reader.problem, reader.PROBLEMS["no-game"])
 
+    def test_a_launch_that_empties_the_log_first(self):
+        controller = self.make(None)
+        first = self.log.read_text()
+        grew = []
+        controller.watcher.grew.connect(lambda: grew.append(1))
+        self.log.write_text("")
+        self.wait(lambda: grew)
+        later = first.replace("11:11:39", "20:00:00")
+        self.log.write_text(later)
+        self.wait(lambda: len(controller.kept_logs()) == 1)
+        self.assertEqual(module.read_log(controller.kept_logs()[0].path).decode(), first)
+        self.wait(lambda: controller.keeper.path.exists())
+        self.assertEqual(module.read_log(controller.keeper.path).decode(), later)
+
     def test_importing_saved_logs(self):
         controller, results = self.make(None), []
         saved = self.data / "old.log"

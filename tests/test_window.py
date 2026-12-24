@@ -142,7 +142,9 @@ class WindowTest(unittest.TestCase):
         page.around.click()
         self.assertEqual(page.lines.rowCount(), len(page.book))
         self.assertEqual(page.table.currentIndex().row(), len(page.book) - 1)
-        # A new launch replaces the log.
+        # A new launch empties the log, then replaces it.
+        self.log.write_text("")
+        self.spin(lambda: page.book is not None and not len(page.book))
         self.log.write_text("1.000 Sys [Info]: Logged in Other\n")
         self.spin(lambda: page.book and len(page.book) == 1)
         self.assertEqual(self.errors, [])

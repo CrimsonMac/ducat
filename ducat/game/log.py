@@ -261,7 +261,8 @@ class LogTail:
         try:
             with open(self.path, "rb") as f:
                 info = os.fstat(f.fileno())
-                self.restarted = info.st_ino != self.inode or info.st_size < self.offset
+                # The game empties the log at launch and may take a while to write the first line.
+                self.restarted = info.st_ino != self.inode or info.st_size < self.offset or not self.offset
                 if self.restarted:
                     self.inode, self.offset, self.rest = info.st_ino, 0, b""
                 f.seek(self.offset)

@@ -236,7 +236,7 @@ class LogPage(Page):
             self.lines.show(Logbook(), [])
 
     def _grew(self):
-        if not self.book or self.opened_file or not self.isVisible():
+        if self.book is None or self.opened_file or not self.isVisible():
             return
         before = len(self.book)
         lines = self.tail.lines()

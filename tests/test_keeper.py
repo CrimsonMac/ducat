@@ -133,6 +133,15 @@ class KeeperTest(unittest.TestCase):
         self.assertEqual((tail.read(), tail.restarted), (FIRST, True))
         path.write_bytes(b"short\n")
         self.assertEqual((tail.read(), tail.restarted), (b"short\n", True))
+        self.assertEqual((tail.read(), tail.restarted), (b"", False))
+        # At launch the log is empty for a moment. What comes next still begins a new one.
+        path.write_bytes(b"")
+        self.assertEqual((tail.read(), tail.restarted), (b"", True))
+        path.write_bytes(b"new\n")
+        self.assertEqual((tail.read(), tail.restarted), (b"new\n", True))
+        with path.open("ab") as f:
+            f.write(b"more\n")
+        self.assertEqual((tail.read(), tail.restarted), (b"more\n", False))
 
 
 if __name__ == "__main__":
