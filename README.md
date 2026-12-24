@@ -18,7 +18,7 @@ There is no overlay, no account and no browser engine. It sits in the tray and w
 
 - **Today.** A short list of what is worth doing now: the best relic for a fissure that is open, items waiting in the Foundry, gear you have every part for, spares worth selling, and Baro Ki'Teer. Each tip says why. Beside it are the open fissures and a checklist of daily, weekly and Nightwave tasks with the time left.
 - **Goals.** Pick something you want to build. Ducat shows which parts are missing, which of your relics can hold them, which missions drop the other relics, and what buying the parts costs.
-- **Collection.** Everything you own, searchable, with prices, trends and ducats. **Spare** shows only copies you can sell; parts still needed for something you have not mastered are held back.
+- **Collection.** Everything you own, searchable, with prices, trends, ducats and how many are sold a day. **Spare** shows only copies you can sell; parts still needed for something you have not mastered are held back.
 - **Relics.** Your relics ranked by the parts you still need and the platinum an average run brings.
 - **Mastery.** What is missing, ready to build, not at max rank or mastered. Select an item to see its parts, what you have, and which of your relics contain the rest.
 - **Missions.** A history of your missions with the time, result, relic rewards, what was new in your inventory afterwards, and what downed you. The game erases its log at every launch; Ducat keeps this part.
@@ -26,7 +26,7 @@ There is no overlay, no account and no browser engine. It sits in the tray and w
 - **Connection.** For every session: how often the host stopped answering, squadmates you lost as host, and host changes, with the time and the mission. It also counts them by host.
 - **Damage.** Pick a weapon, its mods and an enemy, and see what a hit does with and without a crit, to the body and to a weak point. It also says when a hit is too big for the game to display and shows up as a negative number. Rivens and the status effects that deal damage are included, and the builds on your own weapons can be loaded from your inventory.
 - **Log.** The game's log with the important lines in plain words, as it is being written, from an earlier session or from a file. Search it, filter by topic, or show only warnings and errors. One button saves a copy to your downloads folder. The game erases its log at every launch, so Ducat keeps a compressed copy of each session.
-- **Real prices.** Prices come from completed sales, not from asking prices, so one absurd listing does not change them.
+- **Real prices.** Prices come from completed sales and are capped at what the item is generally offered for, so neither an absurd listing nor an absurd trade decides them. What hardly sells is not suggested for selling.
 - **Notifications**, if you turn them on: a finished Foundry item, Baro Ki'Teer's arrival, or a fissure for a relic that can help one of your goals.
 - **Light.** Nothing polls the game. Live missions are only fetched while the window is open, or for the notifications that need them.
 
@@ -103,7 +103,7 @@ It downloads public data from these addresses, and sends nothing about you:
 |---|---|
 | `raw.githubusercontent.com` | item, recipe, relic and weapon data |
 | `api.warframe.market` | names of tradable items |
-| `relics.run` | daily sale prices |
+| `relics.run` | daily sales and asking prices |
 | `origin.warframe.com`, `content.warframe.com` | mod descriptions, only when the Damage page is opened |
 | `api.warframe.com` | fissures, Baro Ki'Teer and the checklist, while the window is open; also every five minutes in the background if you turn on notifications for fissures or Baro |
 
@@ -111,7 +111,11 @@ It downloads public data from these addresses, and sends nothing about you:
 
 The game writes `EE.log` as it runs. Ducat watches the file for changes and picks out missions, relic rewards, lost connections and the line that says an inventory was downloaded, with its size. It then starts a separate process that searches the game's memory for that document, checks it against the size from the log, and exits. If it is not there yet, it tries twice more and then waits for the next download.
 
-Prices are the middle price of the last day's completed sales. Items that hardly sell are treated with caution: they do not show up as tips.
+**Prices.** A price is the middle of the latest completed sales. Ducat looks back until it has 20 of them, at most a week, and lets no single day count for more than five, so one large trade cannot decide it. The result is never more than the middle asking price of the last day: a mod with thousands of copies on offer for 4 platinum is not worth 70 because someone paid that once.
+
+A price also needs buyers. Only things with at least three sales a day are suggested for selling, and the worth of your copies counts no more of them than everyone together sells in a day. A grey price in the Collection means less than one is sold a day.
+
+This was chosen by predicting the sales of one day from the days before it, over two weeks. For things that sell ten times a day or more, the price is typically within 1%, for those with two to ten within 7%, and for the rest within about 15%.
 
 | Folder | What is in it |
 |---|---|
@@ -131,7 +135,7 @@ Run the tests with `python3 -m unittest discover -s tests -t .`
 
 ## Compatibility and testing
 
-Version 0.3.1 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages.
+Version 0.3.2 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages.
 
 - The log reader was tested on logs from real sessions.
 - The inventory reader works with the game itself, on the system above. Sorting out which tasks are done and which mods are on your weapons was checked with that inventory too.
