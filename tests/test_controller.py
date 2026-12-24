@@ -13,9 +13,15 @@ from PyQt6.QtWidgets import QApplication
 
 from ducat import controller as module
 from ducat.core import history
+from ducat.game import reader, watch
 
 from . import test_memory
 from .test_log import HEADER
+
+MISSION = """20.000 Script [Info]: Background.lua: Cached mission name=Hepit (Void) (SolNode401)
+21.000 Game [Info]: OnStateStarted, mission type=MT_CAPTURE
+90.000 Script [Info]: EndOfMatch.lua: Mission Succeeded
+"""
 
 app = QApplication.instance() or QApplication(["test"])
 
@@ -31,13 +37,14 @@ class ControllerTest(unittest.TestCase):
         self.log.write_text(HEADER + "\n")
         self.config = {"read_inventory": True, "log_path": str(self.log), "keep_sets": 0}
         for target, name, value in ((module, "DATA_DIR", self.data), (history, "DATA_DIR", self.data),
-                                    (module, "SETTLE", 20), (module, "READ_DELAYS", (20, 40, 60))):
+                                    (watch, "SETTLE", 20), (reader, "DELAYS", (20, 40, 60)),
+                                    (reader, "RECENT", 10 ** 10)):
             patch = mock.patch.object(target, name, value)
             patch.start()
             self.addCleanup(patch.stop)
 
     def make(self, pid):
-        patch = mock.patch.object(module, "find_game", lambda: pid)
+        patch = mock.patch.object(reader, "find_game", lambda: pid)
         patch.start()
         self.addCleanup(patch.stop)
         controller = module.Controller(self.config)
@@ -64,7 +71,7 @@ class ControllerTest(unittest.TestCase):
         self.wait(lambda: controller.snapshot)
         self.assertEqual(controller.snapshot["stacks"]["/Lotus/Relic"], 12)
         self.assertEqual((self.data / "inventory.json").stat().st_mode & 0o777, 0o600)
-        self.assertEqual(controller.problem, "")
+        self.assertEqual(controller.reader.problem, "")
 
     def test_nothing_is_read_without_consent(self):
         blob = test_memory.document(1000, 12)
@@ -75,7 +82,7 @@ class ControllerTest(unittest.TestCase):
         end = time.monotonic() + 0.3
         while time.monotonic() < end:
             app.processEvents()
-            self.assertFalse(controller.reading or controller._retry.isActive())
+            self.assertFalse(controller.reader.busy or controller.reader._timer.isActive())
         self.assertIsNone(controller.snapshot)
         controller.allow_reading(True)
         self.wait(lambda: controller.snapshot)
@@ -83,8 +90,24 @@ class ControllerTest(unittest.TestCase):
     def test_giving_up_says_why(self):
         controller = self.make(self.hold(b"no inventory here"))
         self.sync(500, 13.5)
-        self.wait(lambda: controller.problem)
-        self.assertEqual(controller.problem, module.PROBLEMS["not-found"])
+        self.wait(lambda: controller.reader.problem)
+        self.assertEqual(controller.reader.problem, reader.PROBLEMS["not-found"])
+
+    def test_a_game_that_cannot_be_found_is_reported(self):
+        controller = self.make(None)
+        self.sync(500, 13.5)
+        self.wait(lambda: controller.reader.problem)
+        self.assertEqual(controller.reader.problem, reader.PROBLEMS["no-game"])
+
+    def test_importing_saved_logs(self):
+        controller, results = self.make(None), []
+        saved = self.data / "old.log"
+        saved.write_text(HEADER + "\n" + MISSION)
+        for _ in range(2):
+            controller.import_logs([saved], lambda *result: results.append(result))
+            count = len(results)
+            self.wait(lambda: len(results) > count)
+        self.assertEqual(results, [(1, None), (0, None)])
 
 
 if __name__ == "__main__":

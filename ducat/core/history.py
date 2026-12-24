@@ -3,6 +3,7 @@
 import json
 import sqlite3
 
+from ..game.log import LogParser, LogTail, Mission
 from ..paths import DATA_DIR
 
 SCHEMA = """
@@ -47,10 +48,19 @@ class History:
                             (json.dumps(gains), row["started"], row["node"]))
         return True
 
+    def import_logs(self, paths):
+        """Add the missions in saved logs. Returns how many are new."""
+        added = 0
+        for path in paths:
+            parser = LogParser()
+            events = [e for line in LogTail(path).lines() for e in parser.feed(line)] + parser.close()
+            added += self.add([e for e in events if isinstance(e, Mission)])
+        return added
+
     def close(self):
         self.db.close()
 
-    def recent(self, limit=500):
+    def recent(self, limit=5000):
         rows = self.db.execute("SELECT * FROM missions ORDER BY started DESC LIMIT ?", (limit,)).fetchall()
         return [{**dict(r), "rewards": json.loads(r["rewards"]), "deaths": json.loads(r["deaths"]),
                  "gains": json.loads(r["gains"])} for r in rows]

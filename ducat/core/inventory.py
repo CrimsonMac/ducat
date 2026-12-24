@@ -1,6 +1,8 @@
 """Questions about what is owned, needed and spare."""
 
 DEFAULT_CAP = 30
+# Sold once, in 2013, and never again.
+FOUNDERS = ("Excalibur Prime", "Lato Prime", "Skana Prime")
 ARCANE_COPIES = (1, 3, 6, 10, 15, 21)  # copies that go into an arcane of each rank
 
 
@@ -22,6 +24,15 @@ class Inventory:
             result = catalog.recipes.get(blueprint, {}).get("r", blueprint)
             self.building[result] = min(done, self.building.get(result, done))
         self.needed = self._needed()
+
+    def count(self, path):
+        return (self.stacks.get(path, 0) or self.owned.get(path, 0)
+                or sum(self.upgrades.get(path, {}).values()))
+
+    def to_master(self):
+        """Everything that gives mastery and can still be had, or is owned already."""
+        return [path for path, item in self.catalog.items.items()
+                if item.get("m") and (item["n"] not in FOUNDERS or self.owned.get(path) or self.affinity.get(path))]
 
     # Mastery
 

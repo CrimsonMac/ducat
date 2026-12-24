@@ -14,6 +14,7 @@ STEAM_ROOTS = (
 LOG_IN_PREFIX = "pfx/drive_c/users/*/AppData/Local/Warframe/EE.log"
 # The kernel cuts process names to 15 characters.
 GAME_COMM = "Warframe.x64.ex"
+GAME_EXE = "Warframe.x64.exe"
 
 
 def steam_libraries(roots=STEAM_ROOTS):
@@ -46,6 +47,16 @@ def find_log(override=""):
     return max(logs, key=lambda p: p.stat().st_mtime, default=None)
 
 
+def is_game(pid):
+    """By process name, or by command line when a launcher renamed the process."""
+    with open(f"/proc/{pid}/comm") as f:
+        if f.read().strip() == GAME_COMM:
+            return True
+    with open(f"/proc/{pid}/cmdline", "rb") as f:
+        program = f.read(4096).split(b"\0")[0].decode("utf-8", "replace")
+    return re.split(r"[\\/]", program)[-1] == GAME_EXE
+
+
 def find_game():
     """PID of the running game, or None. The newest wins after a relaunch."""
     newest = None
@@ -55,9 +66,8 @@ def find_game():
         try:
             if entry.stat().st_uid != os.getuid():
                 continue
-            with open(f"/proc/{entry.name}/comm") as f:
-                if f.read().strip() != GAME_COMM:
-                    continue
+            if not is_game(entry.name):
+                continue
             with open(f"/proc/{entry.name}/stat") as f:
                 started = int(f.read().rpartition(")")[2].split()[19])
         except (OSError, ValueError, IndexError):

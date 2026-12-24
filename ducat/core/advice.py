@@ -3,6 +3,8 @@
 import time
 from dataclasses import dataclass, field
 
+from ..text import counted, listed, percent
+
 # Chance of one particular reward of each rarity (three commons, two uncommons, one rare).
 CHANCES = {
     "Intact": {"COMMON": 0.7600 / 3, "UNCOMMON": 0.11, "RARE": 0.02},
@@ -24,6 +26,21 @@ def fair_price(prices, name, variant=""):
     if not sale:
         return 0
     return sale[0] if sale[1] >= MIN_SALES else sale[2]
+
+
+def owned_value(inventory, prices, path, name):
+    """What all copies together sell for. Ranked mods and arcanes count at the price for their rank."""
+    ranks = inventory.upgrades.get(path)
+    if ranks:
+        unranked = fair_price(prices, name, "0")
+        return sum(count * max(unranked, fair_price(prices, name, rank)) for rank, count in ranks.items())
+    relic = inventory.catalog.relics.get(path)
+    return inventory.count(path) * fair_price(prices, name, relic["q"].lower() if relic else "")
+
+
+def worth_selling(inventory, prices):
+    """The sales worth the trouble of a trade."""
+    return [s for s in sales(inventory, prices) if s.price >= MIN_PRICE]
 
 
 @dataclass
@@ -133,16 +150,6 @@ class Tip:
     extra: list = field(default_factory=list)
 
 
-def listed(names, limit=3):
-    names = list(names)
-    text = ", ".join(names[:limit])
-    return f"{text} and {len(names) - limit} more" if len(names) > limit else text
-
-
-def percent(chance):
-    return f"{chance * 100:.0f}%"
-
-
 def best_fissure(fissures, era, now):
     fits = [f for f in fissures if f.takes(era) and not f.storm and f.closes - now > SOON]
     # Normal before Steel Path: the same reward for less time.
@@ -162,7 +169,7 @@ def tips(inventory, prices, world, now=None):
 
     ready = [r for r, done in inventory.building.items() if done and done <= now]
     if ready:
-        out.append(Tip("claim", f"Claim {len(ready)} finished {'item' if len(ready) == 1 else 'items'} in the Foundry",
+        out.append(Tip("claim", f"Claim {counted(len(ready), 'finished item')} in the Foundry",
                        listed(catalog.name(r) for r in ready)))
 
     if world:
@@ -192,7 +199,7 @@ def tips(inventory, prices, world, now=None):
                        else f"Build {len(craftable)} new items for mastery",
                        f"You have everything for {listed(catalog.name(p) for p in craftable)}.", "mastery"))
 
-    selling = [s for s in sales(inventory, prices) if s.price >= MIN_PRICE]
+    selling = worth_selling(inventory, prices)
     if selling:
         rising = [s for s in selling if s.trend >= 0.2 and s.price >= 2 * MIN_PRICE and s.sales >= 10]
         if rising:
@@ -223,6 +230,6 @@ def tips(inventory, prices, world, now=None):
             close.append((cap - rank, catalog.name(path), rank, cap))
     if close:
         close.sort()
-        out.append(Tip("rank", f"Rank up {len(close)} {'item' if len(close) == 1 else 'items'} you already own",
+        out.append(Tip("rank", f"Rank up {counted(len(close), 'item')} you already own",
                        "Closest: " + listed(f"{name} ({rank}/{cap})" for _, name, rank, cap in close) + ".", "mastery"))
     return out
