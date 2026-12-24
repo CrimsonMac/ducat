@@ -131,10 +131,10 @@ Run the tests with `python3 -m unittest discover -s tests -t .`
 
 ## Compatibility and testing
 
-Version 0.3.0 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages.
+Version 0.3.1 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages.
 
 - The log reader was tested on logs from real sessions.
-- The inventory reader was tested against stand-in processes. It has **not been confirmed with the game itself yet**. That includes what is built on it: tasks that tick themselves off and loading your builds.
+- The inventory reader works with the game itself, on the system above. Sorting out which tasks are done and which mods are on your weapons was checked with that inventory too.
 - The damage calculator follows the published formulas. It has **not been compared with hits in the game yet**.
 - Status damage uses the community's formulas. How armor affects Gas, Electricity and Blast effects is not documented; Ducat lets armor reduce them.
 - Steam as a Flatpak or Snap, other desktops and the Steam Deck have not been tested.

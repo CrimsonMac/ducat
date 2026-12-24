@@ -2,5 +2,5 @@
 
 APP_NAME = "Ducat"
 APP_ID = "io.github.crimsonmac.Ducat"
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 USER_AGENT = f"Ducat/{__version__}"
