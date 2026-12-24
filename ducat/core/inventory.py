@@ -1,0 +1,137 @@
+"""Questions about what is owned, needed and spare."""
+
+DEFAULT_CAP = 30
+ARCANE_COPIES = (1, 3, 6, 10, 15, 21)  # copies that go into an arcane of each rank
+
+
+class Inventory:
+    def __init__(self, snapshot, catalog, keep=0):
+        self.raw = snapshot
+        self.catalog = catalog
+        self.keep = keep
+        self.stacks = snapshot.get("stacks", {})
+        self.upgrades = snapshot.get("upgrades", {})
+        self.affinity = snapshot.get("affinity", {})
+        self.owned = {}
+        for entries in snapshot.get("equipment", {}).values():
+            for path, _, parts in entries:
+                for owned in [path, *parts]:
+                    self.owned[owned] = self.owned.get(owned, 0) + 1
+        self.building = {}
+        for blueprint, done in snapshot.get("building", ()):
+            result = catalog.recipes.get(blueprint, {}).get("r", blueprint)
+            self.building[result] = min(done, self.building.get(result, done))
+        self.needed = self._needed()
+
+    # Mastery
+
+    def rank(self, path):
+        item = self.catalog.items[path]
+        cap = item.get("cap") or (40 if item["k"] == "Necramech" else DEFAULT_CAP)
+        per_rank = 1000 if item.get("frame") else 500
+        return min(cap, int((self.affinity.get(path, 0) / per_rank) ** 0.5)), cap
+
+    def mastered(self, path):
+        rank, cap = self.rank(path)
+        return rank >= cap
+
+    def state(self, path):
+        """mastered, ranking, building or missing"""
+        if self.mastered(path):
+            return "mastered"
+        if self.owned.get(path):
+            return "ranking"
+        if path in self.building:
+            return "building"
+        return "missing"
+
+    # Prime parts
+
+    def parts_of(self, result):
+        """[(tradable part, count, built form or None)] for something craftable."""
+        blueprint = self.catalog.made_by.get(result)
+        if not blueprint:
+            return []
+        items = self.catalog.items
+        parts = [(blueprint, 1, None)]
+        for path, count in self.catalog.recipes[blueprint]["in"]:
+            source = self.catalog.made_by.get(path)
+            if items.get(path, {}).get("k") == "Prime part":
+                parts.append((path, count, None))
+            elif source and items.get(source, {}).get("k") == "Prime part" and not items.get(path, {}).get("m"):
+                parts.append((source, count, path))
+        return parts
+
+    def have(self, part, built=None):
+        return self.stacks.get(part, 0) + (self.stacks.get(built, 0) if built else 0)
+
+    def _needed(self):
+        """Prime parts still to be used, by part, for everything not yet mastered."""
+        needed = {}
+
+        def want(result, count):
+            for part, each, built in self.parts_of(result):
+                have_built = self.stacks.get(built, 0) if built else 0
+                needed[part] = needed.get(part, 0) + max(0, each * count - have_built)
+            blueprint = self.catalog.made_by.get(result)
+            for path, each in self.catalog.recipes[blueprint]["in"]:
+                # Some primes are built from other primes, like the Akbronco from two Broncos.
+                if self.catalog.items.get(path, {}).get("m") and path in self.catalog.sets:
+                    short = each * count - self.owned.get(path, 0)
+                    if short > 0:
+                        want(path, short)
+
+        for result in self.catalog.sets:
+            item = self.catalog.items.get(result)
+            if item and item.get("m") and result in self.catalog.made_by and self.state(result) == "missing":
+                want(result, 1)
+        return needed
+
+    def missing(self, part):
+        return max(0, self.needed.get(part, 0) - self.stacks.get(part, 0))
+
+    # Spares
+
+    def spare(self, path):
+        """[(variant, copies)] that can go without losing anything."""
+        kind = self.catalog.items.get(path, {}).get("k")
+        if kind == "Prime part":
+            left = self.stacks.get(path, 0) - self.needed.get(path, 0) - self.keep
+            return [("", left)] if left > 0 else []
+        if kind in ("Mod", "Arcane") and path in self.upgrades:
+            ranks = {int(rank): count for rank, count in self.upgrades[path].items()}
+            loose = ranks.get(0, 0)
+            best = max(ranks)
+            if kind == "Arcane":
+                top = min(self.catalog.items[path].get("top", 5), 5)
+                in_ranked = max((ARCANE_COPIES[min(r, 5)] for r in ranks if r), default=0)
+                loose -= max(0, ARCANE_COPIES[top] - in_ranked)
+            elif best == 0:
+                loose -= 1
+            return [("0", loose)] if loose > 0 else []
+        return []
+
+    # Crafting
+
+    def can_build(self, result):
+        blueprint = self.catalog.made_by.get(result)
+        if not blueprint or not self.stacks.get(blueprint):
+            return False
+        recipe = self.catalog.recipes[blueprint]
+        if self.raw.get("credits", 0) < recipe["cr"]:
+            return False
+        return all(self.stacks.get(path, 0) + self.owned.get(path, 0) >= count for path, count in recipe["in"])
+
+
+def gained(before, after):
+    """{path: count} that is in one snapshot and not yet in the other."""
+    out = {}
+    for path, count in after.get("stacks", {}).items():
+        more = count - before.get("stacks", {}).get(path, 0)
+        if more > 0:
+            out[path] = more
+    for path, ranks in after.get("upgrades", {}).items():
+        more = sum(ranks.values()) - sum(before.get("upgrades", {}).get(path, {}).values())
+        if more > 0:
+            out[path] = more
+    return out
