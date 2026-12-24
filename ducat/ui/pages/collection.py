@@ -22,6 +22,7 @@ class Item:
     owned: int
     spare: int
     price: float
+    per_day: float
     trend: float
     ducats: int
     total: float
@@ -49,18 +50,27 @@ class CollectionPage(Page):
             Column("Spare", lambda r: r.spare, lambda r: number(r.spare), width=70, number=True,
                    tip="Copies you can sell without losing anything you still need"),
             Column("Price", lambda r: r.price, lambda r: plat(r.price), width=80, number=True,
-                   tip="Middle price of the last day with sales; the usual price if there were only a few"),
+                   color=lambda r: "muted" if r.per_day < 1 else "",
+                   tip="Middle price of the latest sales, but no more than it is generally offered for.\n"
+                       "Grey: less than one is sold a day, so the price says little"),
+            Column("Sold a day", lambda r: r.per_day, self._per_day, width=95, number=True,
+                   tip="Copies sold a day on warframe.market, by everyone together"),
             Column("Trend", lambda r: r.trend, self._trend, width=75, number=True,
                    color=lambda r: "good" if r.trend >= 0.1 else "bad" if r.trend <= -0.1 else "",
-                   tip="Compared with its usual price"),
+                   tip="Compared with the last seven days"),
             Column("Ducats", lambda r: r.ducats, lambda r: number(r.ducats), width=75, number=True),
-            Column("All copies", lambda r: r.total, lambda r: plat(r.total), width=95, number=True,
-                   tip="What everything you own of it sells for; ranked mods count at the price for their rank"),
-        ], lambda r: f"{r.name} {r.kind}", key=lambda r: r.path, sort=7)
+            Column("Worth", lambda r: r.total, lambda r: plat(r.total), width=85, number=True,
+                   tip="Your copies times the price, but no more copies than are sold in a day.\n"
+                       "Ranked mods count at the price for their rank"),
+        ], lambda r: f"{r.name} {r.kind}", key=lambda r: r.path, sort=8)
         self.box.addWidget(self.table, 1)
         self.search.textChanged.connect(lambda text: (self.table.search(text), self._count()))
         self.which.currentIndexChanged.connect(self._filter)
         self.kind.currentIndexChanged.connect(self._filter)
+
+    @staticmethod
+    def _per_day(row):
+        return "–" if not row.per_day else f"{row.per_day:,.0f}" if row.per_day >= 10 else f"{row.per_day:.1f}"
 
     @staticmethod
     def _trend(row):
@@ -71,7 +81,7 @@ class CollectionPage(Page):
         if bool(c.inventory) != self.had_inventory:
             self.had_inventory = bool(c.inventory)
             self.which.setCurrentIndex(self.which.findData("owned" if c.inventory else "tradable"))
-            self.table.sort_by(7 if c.inventory else 4)
+            self.table.sort_by(8 if c.inventory else 4)
         self.table.set_rows([row for path, item in c.catalog.items.items() if (row := self._row(path, item))])
         self._filter()
 
@@ -82,11 +92,11 @@ class CollectionPage(Page):
         if not owned and (not name or relic and relic["q"] != "Intact"):
             return None
         variant = relic["q"].lower() if relic else "0" if item["k"] in ("Mod", "Arcane") else ""
-        sale = c.prices.sale(name, variant) if name else None
-        trend = sale[0] / sale[2] - 1 if sale and sale[2] and sale[1] >= advice.MIN_SALES else 0.0
+        quote = c.prices.quote(name, variant) if name else None
         return Item(path, item["n"] + (f" ({relic['q']})" if relic and relic["q"] != "Intact" else ""), item["k"],
                     owned, sum(n for _, n in c.inventory.spare(path)) if owned else 0,
-                    advice.fair_price(c.prices, name, variant), trend, item.get("d", 0),
+                    quote.price if quote else 0, quote.per_day if quote else 0,
+                    quote.trend if quote else 0.0, item.get("d", 0),
                     advice.owned_value(c.inventory, c.prices, path, name) if owned else 0, bool(name))
 
     def _filter(self):

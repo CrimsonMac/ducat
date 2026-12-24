@@ -14,7 +14,7 @@ CHANCES = {
 }
 # Quick missions first when several fissures take the same relic.
 QUICK = ("MT_CAPTURE", "MT_EXTERMINATION", "MT_RESCUE", "MT_SABOTAGE")
-MIN_SALES = 5  # on the last day; below that, one odd trade decides the price
+MIN_SALES = 3  # a day; what sells less often is not worth waiting for
 MIN_PRICE = 5
 JUNK_PRICE = 8
 SOON = 5 * 60
@@ -22,26 +22,31 @@ GOAL_BONUS = 60  # platinum a part for a goal counts for on top of its price
 
 
 def fair_price(prices, name, variant=""):
-    """After a day with few sales, the lower of its price and the usual one. A single absurd trade can spoil either."""
-    sale = prices.sale(name, variant) if name else None
-    if not sale:
-        return 0
-    return sale[0] if sale[1] >= MIN_SALES else min(sale[0], sale[2] or sale[0])
+    return prices.price(name, variant)
+
+
+def worth(price, per_day, count):
+    """Platinum for the copies that can really be sold: no more than everyone together sells in a day."""
+    return price * min(count, max(1, int(per_day)))
 
 
 def owned_value(inventory, prices, path, name):
-    """What all copies together sell for. Ranked mods and arcanes count at the price for their rank."""
+    """What the copies of something can be sold for. Ranked mods and arcanes count at the price for their rank."""
+    def value(count, *variants):
+        quotes = [quote for variant in variants if (quote := prices.quote(name, variant))]
+        best = max(quotes, key=lambda quote: quote.price, default=None)
+        return worth(best.price, best.per_day, count) if best else 0
+
     ranks = inventory.upgrades.get(path)
     if ranks:
-        unranked = fair_price(prices, name, "0")
-        return sum(count * max(unranked, fair_price(prices, name, rank)) for rank, count in ranks.items())
+        return sum(value(count, "0", rank) for rank, count in ranks.items())
     relic = inventory.catalog.relics.get(path)
-    return inventory.count(path) * fair_price(prices, name, relic["q"].lower() if relic else "")
+    return value(inventory.count(path), relic["q"].lower() if relic else "")
 
 
 def worth_selling(inventory, prices):
     """The sales worth the trouble of a trade, of things that people do buy."""
-    return [s for s in sales(inventory, prices) if s.price >= MIN_PRICE and s.sales >= MIN_SALES]
+    return [s for s in sales(inventory, prices) if s.price >= MIN_PRICE and s.per_day >= MIN_SALES]
 
 
 @dataclass
@@ -100,14 +105,14 @@ class Sale:
     name: str
     count: int
     price: float
-    sales: int
-    trend: float  # 0.25: a quarter above the usual price
+    per_day: float  # copies sold a day, by everyone
+    trend: float
     ducats: int = 0
     is_set: bool = False
 
     @property
     def total(self):
-        return self.price * self.count
+        return worth(self.price, self.per_day, self.count)
 
 
 def sales(inventory, prices):
@@ -119,11 +124,9 @@ def sales(inventory, prices):
     found = []
 
     def offer(path, name, variant, count, is_set=False):
-        sale = prices.sale(name, variant) if name else None
-        price = fair_price(prices, name, variant)
-        if price and count > 0:
-            trend = sale[0] / sale[2] - 1 if sale[2] and sale[1] >= MIN_SALES else 0.0
-            found.append(Sale(path, name, count, price, sale[1], trend, catalog.ducats(path), is_set))
+        quote = prices.quote(name, variant) if name else None
+        if quote and quote.price and count > 0:
+            found.append(Sale(path, name, count, quote.price, quote.per_day, quote.trend, catalog.ducats(path), is_set))
 
     for result, set_name in catalog.sets.items():
         parts = inventory.parts_of(result)
@@ -141,7 +144,7 @@ def sales(inventory, prices):
     for (path, variant), count in spare.items():
         offer(path, catalog.price_name(path), variant, count)
     # What sells quickly for a decent price comes before a rare item nobody asks for.
-    found.sort(key=lambda s: -s.price * min(s.count, 3) * min(1.0, 0.25 + s.sales / 20))
+    found.sort(key=lambda s: -s.price * min(s.count, 3) * min(1.0, 0.25 + s.per_day / 20))
     return found
 
 
@@ -210,7 +213,7 @@ def tips(inventory, prices, world, now=None):
 
     selling = worth_selling(inventory, prices)
     if selling:
-        rising = [s for s in selling if s.trend >= 0.2 and s.price >= 2 * MIN_PRICE and s.sales >= 10]
+        rising = [s for s in selling if s.trend >= 0.2 and s.price >= 2 * MIN_PRICE and s.per_day >= 10]
         if rising:
             top = max(rising, key=lambda s: s.price * s.trend)
             out.append(Tip("sell", f"Sell {top.name} now",

@@ -37,14 +37,21 @@ CATALOG = Catalog({
     "sets": {"volt": "Volt Prime Set", "bronco": "Bronco Prime Set", "akbronco": "Akbronco Prime Set"},
     "nodes": {"SolNode401": ["Hepit", "Void", "Capture"]}, "kinds": {},
 })
-PRICES = Prices({"day": "2026-01-01", "table": {
-    "Volt Prime Set": {"": [100, 50, 100, "2026-01-01"]},
-    "Volt Prime Blueprint": {"": [20, 50, 20, "2026-01-01"]},
-    "Volt Prime Systems Blueprint": {"": [60, 50, 40, "2026-01-01"]},
-    "Bronco Prime Blueprint": {"": [500, 1, 3, "2026-01-01"]},
-    "Bronco Prime Barrel": {"": [4, 9, 4, "2026-01-01"]},
-    "Serration": {"0": [6, 9, 6, "2026-01-01"], "10": [30, 9, 30, "2026-01-01"]},
-    "Arcane Energize": {"0": [7, 90, 7, "2026-01-01"]},
+DAY = "2026-01-01"
+
+
+def sold(price, count, asked=0):
+    return [[[DAY, price, count]], asked, 100]
+
+
+PRICES = Prices({"days": [DAY], "table": {
+    "Volt Prime Set": {"": sold(100, 50)},
+    "Volt Prime Blueprint": {"": sold(20, 50)},
+    "Volt Prime Systems Blueprint": {"": sold(60, 50)},
+    "Bronco Prime Blueprint": {"": sold(500, 1, 3)},
+    "Bronco Prime Barrel": {"": sold(4, 9)},
+    "Serration": {"0": sold(6, 9), "10": sold(30, 9)},
+    "Arcane Energize": {"0": sold(7, 90)},
 }})
 
 
@@ -95,7 +102,7 @@ class AdviceTest(unittest.TestCase):
 
     def test_relic_value(self):
         plan = advice.relic_plans(own({"axi": 2}, ["volt", "bronco", "akbronco"]), PRICES)[0]
-        # A single sale at 500 does not count; the usual price of 3 does.
+        # A single sale at 500 does not count when others ask 3.
         self.assertAlmostEqual(plan.value, 0.1 * 60 + 0.2 * 20 + 0.2 * 3 + 0.5 / 3 * 4)
         self.assertEqual(plan.wanted, [])
 
@@ -103,12 +110,18 @@ class AdviceTest(unittest.TestCase):
         found = advice.sales(own({"volt-bp": 2, "volt-sys-bp": 1}, ["volt", "bronco", "akbronco"]), PRICES)
         self.assertEqual([(s.name, s.count) for s in found], [("Volt Prime Set", 1), ("Volt Prime Blueprint", 1)])
 
-    def test_a_few_odd_trades_do_not_set_the_price(self):
-        prices = Prices({"day": "2026-01-01", "table": {"Serration": {"0": [220, 3, 70, "2026-01-01"]},
-                                                        "Arcane Energize": {"0": [12, 1, 126, "2026-01-01"]}}})
-        self.assertEqual(advice.fair_price(prices, "Serration", "0"), 70)
-        self.assertEqual(advice.fair_price(prices, "Arcane Energize", "0"), 12)
-        self.assertEqual(advice.worth_selling(own(upgrades={"serration": {"0": 77}}), prices), [])
+    def test_only_what_sells_is_suggested(self):
+        prices = Prices({"days": [DAY], "table": {"Serration": {"0": sold(20, 2)}, "Arcane Energize": {"0": sold(10, 9)}}})
+        found = advice.worth_selling(own(upgrades={"serration": {"0": 77}, "energize": {"0": 100}}), prices)
+        # Of the 79 spare arcanes, only as many count as are sold in a day.
+        self.assertEqual([(s.name, s.count, s.total) for s in found], [("Arcane Energize", 79, 90)])
+
+    def test_value_is_limited_by_demand(self):
+        inventory = own({"volt-bp": 3}, upgrades={"serration": {"0": 77, "10": 1}})
+        self.assertEqual(advice.owned_value(inventory, PRICES, "volt-bp", "Volt Prime Blueprint"), 60)
+        self.assertEqual(advice.owned_value(inventory, PRICES, "serration", "Serration"), 9 * 6 + 30)
+        rare = Prices({"days": [DAY] * 7, "table": {"Serration": {"0": sold(5, 2)}}})
+        self.assertEqual(advice.owned_value(inventory, rare, "serration", "Serration"), 5 + 5)
 
     def test_relic_tip_names_an_open_fissure(self):
         world = World([Fissure("Axi", "SolNode401", "MT_CAPTURE", 0, 5000), Fissure("Axi", "X", "MT_DEFENSE", 0, 9000)])
