@@ -2,7 +2,7 @@
 
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .fetch import download
 
@@ -26,9 +26,33 @@ class Fissure:
 
 
 @dataclass
+class Hunt:
+    """A sortie or Archon Hunt: three missions in a row."""
+
+    id: str
+    ends: float
+    missions: list  # [(node, mission type)]
+
+
+@dataclass
+class Act:
+    """A Nightwave task."""
+
+    id: str
+    path: str
+    ends: float
+    daily: bool
+
+
+@dataclass
 class World:
     fissures: list
     baro: tuple = None  # (arrives, leaves, node)
+    sortie: Hunt = None
+    archon: Hunt = None
+    acts: list = field(default_factory=list)
+    circuit: dict = field(default_factory=dict)  # {"EXC_NORMAL": [names], "EXC_HARD": [names]}
+    weekly: list = field(default_factory=list)  # names of other weekly missions that are on
 
     def open_fissures(self, now=None):
         now = now or time.time()
@@ -37,6 +61,53 @@ class World:
 
 def stamp(value):
     return int(value["$date"]["$numberLong"]) / 1000
+
+
+def hunts(raw, key, stages, kind="missionType"):
+    now = int(raw.get("Time") or time.time())
+    for entry in raw.get(key) or ():
+        try:
+            if stamp(entry["Activation"]) <= now < stamp(entry["Expiry"]):
+                return Hunt(entry["_id"]["$oid"], stamp(entry["Expiry"]),
+                            [(m.get("node", ""), m.get(kind, "")) for m in entry[stages]])
+        except (KeyError, TypeError, ValueError):
+            continue
+    return None
+
+
+def nightwave(raw):
+    acts = []
+    for entry in (raw.get("SeasonInfo") or {}).get("ActiveChallenges") or ():
+        try:
+            acts.append(Act(entry["_id"]["$oid"], entry["Challenge"], stamp(entry["Expiry"]), bool(entry.get("Daily"))))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return acts
+
+
+def weekly(raw):
+    now, found = int(raw.get("Time") or time.time()), []
+    for key, names in (("Conquests", {"CT_LAB": "Deep Archimedea", "CT_HEX": "Temporal Archimedea"}),
+                       ("Descents", {None: "The Descendia"})):
+        for entry in raw.get(key) or ():
+            try:
+                name = names.get(entry.get("Type"))
+                if name and stamp(entry["Activation"]) <= now < stamp(entry["Expiry"]):
+                    found.append(name)
+            except (KeyError, TypeError, ValueError):
+                continue
+    return found
+
+
+def circuit(raw):
+    now = int(raw.get("Time") or time.time())
+    for entry in raw.get("EndlessXpSchedule") or ():
+        try:
+            if stamp(entry["Activation"]) <= now < stamp(entry["Expiry"]):
+                return {c["Category"]: list(c["Choices"]) for c in entry["CategoryChoices"]}
+        except (KeyError, TypeError, ValueError):
+            continue
+    return {}
 
 
 def parse(raw):
@@ -58,7 +129,8 @@ def parse(raw):
             break
         except (KeyError, TypeError, ValueError):
             continue
-    return World(fissures, baro)
+    return World(fissures, baro, hunts(raw, "Sorties", "Variants"), hunts(raw, "LiteSorties", "Missions"),
+                 nightwave(raw), circuit(raw), weekly(raw))
 
 
 def load():

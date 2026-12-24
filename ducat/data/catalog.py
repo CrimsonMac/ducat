@@ -15,9 +15,9 @@ EXPORT = "https://raw.githubusercontent.com/calamity-inc/warframe-public-export-
 MARKET_ITEMS = "https://api.warframe.market/v2/items"
 FILES = ("dict.en", "ExportRecipes", "ExportWeapons", "ExportWarframes", "ExportSentinels",
          "ExportResources", "ExportRelics", "ExportRewards", "ExportUpgrades", "ExportArcanes",
-         "ExportRegions")
+         "ExportRegions", "ExportNightwave")
 DAY = 86400
-FORMAT = 2
+FORMAT = 3
 
 QUALITY = {"VPQ_BRONZE": "Intact", "VPQ_SILVER": "Exceptional", "VPQ_GOLD": "Flawless", "VPQ_PLATINUM": "Radiant"}
 MASTERABLE = {
@@ -113,10 +113,24 @@ def condense(raw):
     for node, r in raw["ExportRegions"].items():
         nodes[node] = [tidy(text.get(r.get("name"), node)), tidy(text.get(r.get("systemName"), "")),
                        tidy(text.get(r.get("missionName"), ""), 1)]
+    drops = {}  # {relic: [[node, rotation, chance], ...]}
+    for node, r in raw["ExportRegions"].items():
+        for manifest in r.get("rewardManifests") or ():
+            rotations = raw["ExportRewards"].get(manifest) or []
+            for i, rotation in enumerate(rotations):
+                for x in rotation:
+                    path = x["type"].replace("/Lotus/StoreItems/", "/Lotus/", 1)
+                    if path in relics and x.get("probability"):
+                        drops.setdefault(path, []).append(
+                            [node, "ABC"[i] if len(rotations) == 3 else "", round(x["probability"], 4)])
+    acts = {}
+    for path, r in raw["ExportNightwave"]["challenges"].items():
+        about = re.sub(r"<\w+>", "", text.get(r.get("description"), "")).replace("|COUNT|", f"{r.get('required', 1):,}")
+        acts[path] = [tidy(text.get(r.get("name"), "")) or spelled(path), about, r.get("standing", 0)]
     kinds = {r["missionType"]: tidy(text.get(r.get("missionName"), ""), 1)
              for r in raw["ExportRegions"].values() if r.get("missionType")}
     return {"format": FORMAT, "items": items, "recipes": recipes, "relics": relics, "sets": sets,
-            "nodes": nodes, "kinds": kinds}
+            "nodes": nodes, "kinds": kinds, "drops": drops, "acts": acts}
 
 
 class Catalog:
@@ -127,6 +141,8 @@ class Catalog:
         self.sets = data["sets"]
         self.nodes = data["nodes"]
         self.kinds = data["kinds"]
+        self.drops = data.get("drops", {})
+        self.acts = data.get("acts", {})
         self.made_by = {}
         for blueprint, recipe in self.recipes.items():
             self.made_by.setdefault(recipe["r"], blueprint)
