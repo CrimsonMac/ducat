@@ -1,0 +1,128 @@
+import unittest
+
+from ducat.core.damage import SCREEN_LIMIT, Setup, calculate, combine, modded_types
+from ducat.core.enemies import ENEMIES, FACTIONS, Enemy, armor_lets_through, at_level
+from ducat.data.arsenal import Arsenal, read_effect, read_mods
+
+DUMMY = Enemy("Dummy", "None", 1, 1000)
+GUNNER = next(e for e in ENEMIES if e.name == "Heavy Gunner")
+BRATON = {"Impact": 1.75, "Puncture": 12.25, "Slash": 21.0}
+
+
+class DamageTest(unittest.TestCase):
+    def test_a_modded_rifle(self):
+        # Serration, Hellfire, Cryo Rounds, Point Strike, Vital Sense, Split Chamber, Primed Bane of Grineer.
+        mods = [["damage", 1.65, False], ["Heat", 0.9, False], ["Cold", 0.9, False], ["crit_chance", 1.5, False],
+                ["crit_damage", 1.2, False], ["multishot", 0.9, False], ["vs Grineer", 0.55, False]]
+        result = calculate(Setup(BRATON, 0.12, 2, mods=mods), GUNNER, 100)
+        self.assertAlmostEqual(result.crit_chance, 0.30)
+        self.assertAlmostEqual(result.crit_damage, 4.4)
+        self.assertAlmostEqual(result.projectiles, 1.9)
+        # In steps of 1/32 of 92.75: 2 impact, 11 puncture, 19 slash, 58 blast.
+        self.assertEqual({k: round(v / (92.75 / 32)) for k, v in result.types.items()},
+                         {"Impact": 2, "Puncture": 11, "Slash": 19, "Blast": 58})
+        self.assertEqual(result.armor, 2700)
+        plain, crit = result.hits
+        self.assertAlmostEqual(plain.body, 92.75 / 32 * (2 * 1.5 + 11 + 19 + 58) * 0.1 * 1.55, places=6)
+        self.assertAlmostEqual(crit.body, plain.body * 4.4)
+        self.assertAlmostEqual(plain.weak_point, plain.body * 3)
+        self.assertAlmostEqual(crit.weak_point, plain.body * 3 * 8.8)
+
+    def test_elements_combine_in_order(self):
+        self.assertEqual(combine([("Heat", 1), ("Cold", 2), ("Toxin", 3)]), {"Blast": 3, "Toxin": 3})
+        self.assertEqual(combine([("Cold", 2), ("Toxin", 3), ("Heat", 1)]), {"Viral": 5, "Heat": 1})
+        # A weapon's own element goes last, also when a mod adds to another one.
+        setup = Setup({"Toxin": 100}, mods=[["Heat", 0.9, False], ["Cold", 0.9, False]])
+        self.assertEqual(set(modded_types(setup)), {"Blast", "Toxin"})
+        self.assertEqual(set(modded_types(Setup({"Toxin": 100}, mods=[["Cold", 0.9, False]]))), {"Viral"})
+
+    def test_crit_tiers(self):
+        result = calculate(Setup({"Void": 100}, crit_chance=2.4, crit_damage=3), DUMMY, 1)
+        self.assertEqual([h.name for h in result.hits], ["Orange crit", "Red crit"])
+        self.assertAlmostEqual(result.hits[0].chance, 0.6)
+        self.assertAlmostEqual(result.hits[0].body, 500)
+        self.assertAlmostEqual(result.hits[1].body, 700)
+        self.assertEqual(len(calculate(Setup({"Void": 100}, crit_chance=1.0, crit_damage=2), DUMMY, 1).hits), 1)
+
+    def test_bonuses_that_come_and_go(self):
+        mods = [["multishot", 0.8, False], ["multishot", 1.5, True], ["per_status", 0.8, False]]
+        self.assertAlmostEqual(calculate(Setup({"Void": 32}, mods=mods), DUMMY, 1).projectiles, 3.3)
+        off = Setup({"Void": 32}, mods=mods, all_bonuses=False, statuses=2)
+        result = calculate(off, DUMMY, 1)
+        self.assertAlmostEqual(result.projectiles, 1.8)
+        self.assertAlmostEqual(result.hits[0].body, 32 * 2.6)
+
+    def test_combo(self):
+        heavy = calculate(Setup({"Slash": 32}, crit_chance=0.2, crit_damage=2, combo=12, heavy=True,
+                                mods=[["crit_per_combo", 0.4, False]]), DUMMY, 1)
+        self.assertAlmostEqual(heavy.crit_chance, 0.2 * (1 + 0.4 * 11))
+        self.assertAlmostEqual(heavy.hits[0].body, 32 * 12 * 2)
+
+    def test_explosions_have_no_weak_point(self):
+        self.assertEqual(calculate(Setup({"Blast": 32}, area=True), DUMMY, 1).hits[0].weak_point, 0)
+
+    def test_more_than_the_game_can_show(self):
+        self.assertFalse(calculate(Setup({"Void": 32}), DUMMY, 1).off_screen)
+        self.assertTrue(calculate(Setup({"Void": 32}, multiplier=SCREEN_LIMIT / 32 + 1), DUMMY, 1).off_screen)
+
+    def test_nothing_at_all(self):
+        result = calculate(Setup({}), DUMMY, 1)
+        self.assertEqual((result.average, result.shots_to_kill), (0, 0))
+
+    def test_enemy_levels(self):
+        self.assertEqual(at_level(GUNNER, GUNNER.base_level), (300, 0, 500))
+        self.assertEqual(at_level(GUNNER, 1), (300, 0, 500))
+        self.assertAlmostEqual(at_level(GUNNER, 100, True)[0], at_level(GUNNER, 100)[0] * 2.5)
+        self.assertAlmostEqual(armor_lets_through(2700), 0.1)
+        self.assertEqual(armor_lets_through(0), 1)
+        for enemy in ENEMIES:
+            self.assertIn(enemy.faction, FACTIONS)
+            health = [at_level(enemy, level)[0] for level in range(1, 300)]
+            self.assertEqual(health, sorted(health), enemy.name)
+
+
+class ArsenalTest(unittest.TestCase):
+    def test_mod_lines(self):
+        for line, effect in {
+            "+165% Damage": ["damage", 1.65, False],
+            "+120% Melee Damage": ["damage", 1.2, False],
+            "+90% <DT_FIRE_COLOR>Heat": ["Heat", 0.9, False],
+            "x1.55 Damage to Grineer": ["vs Grineer", 0.55, False],
+            "x1.3 Damage to the Murmur": ["vs Murmur", 0.3, False],
+            "+200% Critical Chance (x2 for Heavy Attacks)": ["crit_chance", 2.0, False],
+            "+40% Critical Chance stacks with Combo Multiplier": ["crit_per_combo", 0.4, False],
+            "On Kill:\r\n+30% Multishot for 20s. Stacks up to 5x": ["multishot", 1.5, True],
+            "On Weak Point Kill:\r\n+135% Critical Chance when Aiming for 9s": ["crit_chance", 1.35, True],
+            "-15% Fire Rate": None, "+60% Status Damage": None, "+30% chance to apply <DT_SLASH_COLOR> on Critical": None,
+        }.items():
+            with self.subTest(line):
+                found = read_effect(line)
+                self.assertEqual(found and [found[0], round(found[1], 6), found[2]], effect)
+
+    def test_copies_are_left_out(self):
+        def card(path, name, *stats):
+            return {"uniqueName": path, "name": name, "type": "PRIMARY", "compatName": "Rifle",
+                    "levelStats": [{"stats": []}, {"stats": list(stats)}]}
+
+        mods = read_mods([card("/Mods/Damage", "SERRATION", "+165% Damage", "Cull: +50% Damage when bored"),
+                          card("/Mods/Beginner/Damage", "SERRATION", "+100% Damage"),
+                          card("/Mods/Expert/Damage", "Primed Shot", "+200% Damage"),
+                          card("/Mods/Reload", "Fast Hands", "+30% Reload Speed")])
+        self.assertEqual(set(mods), {"/Mods/Damage", "/Mods/Expert/Damage"})
+        self.assertEqual(mods["/Mods/Damage"]["top"], 1)
+        self.assertEqual(mods["/Mods/Damage"]["no"], ["Cull: +50% Damage when bored"])
+
+    def test_which_mods_fit(self):
+        def mod(name, slot, fits):
+            return {"n": name, "slot": slot, "for": fits, "top": 5, "fx": [], "no": []}
+
+        arsenal = Arsenal({"weapons": {}, "mods": {
+            "a": mod("Serration", "Primary", "Rifle"), "b": mod("Point Blank", "Primary", "Shotgun"),
+            "c": mod("Scattered Justice", "Primary", "Hek"), "d": mod("Any", "Primary", "PRIMARY"),
+            "e": mod("Barrel Diffusion", "Secondary", "Pistol"), "f": mod("Unknown", "Primary", "")}})
+        hek = {"n": "Vaykor Hek", "slot": "Primary", "fits": ["PRIMARY", "Shotgun"]}
+        self.assertEqual(arsenal.mods_for(hek), ["d", "b", "c"])
+
+
+if __name__ == "__main__":
+    unittest.main()
