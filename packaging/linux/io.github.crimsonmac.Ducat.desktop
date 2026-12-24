@@ -7,6 +7,6 @@ Exec=@EXEC@
 Icon=io.github.crimsonmac.Ducat
 Terminal=false
 Categories=Game;
-Keywords=warframe;relic;prime;platinum;market;fissure;mastery;
+Keywords=warframe;relic;prime;platinum;market;fissure;mastery;damage;log;
 StartupNotify=true
 SingleMainWindow=true

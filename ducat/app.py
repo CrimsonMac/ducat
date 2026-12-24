@@ -3,22 +3,25 @@
 import argparse
 import signal
 import sys
+import traceback
 
+from PyQt6.QtCore import QLocale, Qt
 from PyQt6.QtGui import QIcon
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from . import APP_ID, APP_NAME, __version__
 from .paths import RES_DIR
+from .text import counted
 
 
-def already_running():
-    """Ask a running copy to show its window."""
+def tell_running(message):
+    """Pass a message to a copy that is already running. False when there is none."""
     socket = QLocalSocket()
     socket.connectToServer(APP_ID)
     if not socket.waitForConnected(300):
         return False
-    socket.write(b"show")
+    socket.write(message)
     socket.waitForBytesWritten(300)
     socket.disconnectFromServer()
     return True
@@ -26,14 +29,39 @@ def already_running():
 
 def import_logs(paths):
     from .core.history import History
-    from .game.log import LogParser, LogTail, Mission
-    history, added = History(), 0
-    for path in paths:
-        parser = LogParser()
-        found = [e for line in LogTail(path).lines() for e in parser.feed(line) if isinstance(e, Mission)]
-        added += history.add(found)
+    history = History()
+    added = history.import_logs(paths)
     history.close()
-    print(f"{added} new mission{'' if added == 1 else 's'} added to the history.")
+    print(f"{counted(added, 'new mission')} added to the history.")
+    tell_running(b"missions")
+
+
+class Tray(QSystemTrayIcon):
+    def __init__(self, icon, window):
+        super().__init__(icon)
+        from .ui.files import save_log
+        self.window = window
+        self.setToolTip(APP_NAME)
+        self.menu = QMenu()
+        self.menu.addAction(f"Open {APP_NAME}", self.open)
+        self.menu.addAction("Save a copy of the log", lambda: save_log(window.controller, None))
+        self.menu.addSeparator()
+        self.menu.addAction("Quit", QApplication.quit)
+        self.setContextMenu(self.menu)
+        self.activated.connect(self._clicked)
+
+    def open(self):
+        self.window.show()
+        self.window.setWindowState(self.window.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.window.raise_()
+        self.window.activateWindow()
+
+    def _clicked(self, why):
+        if why == QSystemTrayIcon.ActivationReason.Trigger:
+            if self.window.isActiveWindow():
+                self.window.hide()
+            else:
+                self.open()
 
 
 def main(argv=None):
@@ -46,11 +74,15 @@ def main(argv=None):
         import_logs(args.import_logs)
         return 0
 
+    # Without a hook of its own, PyQt ends the program at the first error in a handler.
+    sys.excepthook = lambda *error: traceback.print_exception(*error)
+    # Numbers the same way everywhere: Ducat is in English, whatever the system language.
+    QLocale.setDefault(QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
     app = QApplication(sys.argv[:1])
     app.setApplicationName(APP_NAME)
     app.setDesktopFileName(APP_ID)
     app.setQuitOnLastWindowClosed(False)
-    if already_running():
+    if tell_running(b"show"):
         return 0
     QLocalServer.removeServer(APP_ID)
     server = QLocalServer()
@@ -58,41 +90,37 @@ def main(argv=None):
     server.listen(APP_ID)
 
     from .controller import Controller
-    from .ui.theme import STYLE
     from .ui.window import Window
-    app.setStyle("Fusion")
-    app.setStyleSheet(STYLE)
     icon = QIcon(str(RES_DIR / f"{APP_ID}.svg"))
     app.setWindowIcon(icon)
     controller = Controller()
     window = Window(controller)
-
-    def show():
-        window.show()
-        window.raise_()
-        window.activateWindow()
+    tray = Tray(icon, window)
 
     def greeted():
-        server.nextPendingConnection().disconnected.connect(lambda: None)
-        show()
+        socket = server.nextPendingConnection()
+
+        def finished():
+            if bytes(socket.readAll()) == b"missions":
+                controller.missions_changed.emit()
+            else:
+                tray.open()
+            socket.deleteLater()
+
+        socket.disconnected.connect(finished)
+        if socket.state() == QLocalSocket.LocalSocketState.UnconnectedState:
+            finished()
 
     server.newConnection.connect(greeted)
-    tray = None
-    if QSystemTrayIcon.isSystemTrayAvailable():
-        tray = QSystemTrayIcon(icon)
-        tray.setToolTip(APP_NAME)
-        menu = QMenu()
-        menu.addAction("Open Ducat", show)
-        menu.addAction("Quit", app.quit)
-        tray.setContextMenu(menu)
-        tray.activated.connect(lambda why: show() if why == QSystemTrayIcon.ActivationReason.Trigger else None)
+    window.hide_on_close = QSystemTrayIcon.isSystemTrayAvailable()
+    if window.hide_on_close:
         tray.show()
-        window.hide_on_close = True
-    if not (args.hidden and tray):
-        show()
+    if not (args.hidden and window.hide_on_close):
+        tray.open()
     controller.start()
     # Qt would otherwise sit on Ctrl+C until the next event.
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     code = app.exec()
+    window.hide()
     controller.stop()
     return code

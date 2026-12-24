@@ -1,10 +1,15 @@
-"""The settings window."""
+"""The settings window. Changes apply at once."""
 
-from PyQt6.QtWidgets import QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QPushButton, QSpinBox, QVBoxLayout
+from PyQt6.QtWidgets import (
+    QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHBoxLayout, QLineEdit, QPushButton, QSpinBox,
+    QVBoxLayout)
 
-from .. import __version__, autostart
+from .. import autostart
 from ..game.locate import find_log
-from .widgets import label, set_state
+from .files import LOGS
+from .widgets import label, tint
+
+WIDTH = 540
 
 
 class SettingsDialog(QDialog):
@@ -12,83 +17,71 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.controller = controller
         config = controller.config
-        self.setWindowTitle("Ducat settings")
+        self.setWindowTitle("Settings")
         box = QVBoxLayout(self)
-        box.setContentsMargins(24, 20, 24, 20)
-        box.setSpacing(14)
 
-        card = self._card(box, "Inventory")
-        self._check(card, "Read my inventory from the running game", bool(config["read_inventory"]),
+        group = self._group(box, "Inventory")
+        self._check(group, "Read my inventory from the running game", bool(config["read_inventory"]),
                     controller.allow_reading,
-                    "Reads only, right after the game has downloaded it. Your login is never touched and nothing "
-                    "leaves this computer. Digital Extremes has not approved this; use it at your own risk.")
+                    "Only reads, right after the game has downloaded it. Your login is left alone and nothing is "
+                    "sent anywhere. Digital Extremes has not approved this; you use it at your own risk.")
         row = QHBoxLayout()
-        row.addWidget(label("Extra copies of each prime part to keep"), 1)
+        row.addWidget(label("Spare copies of each prime part to keep:"))
         keep = QSpinBox()
         keep.setRange(0, 20)
         keep.setValue(config["keep_sets"])
         keep.valueChanged.connect(controller.set_keep)
         row.addWidget(keep)
-        card.addLayout(row)
+        row.addStretch(1)
+        group.addLayout(row)
 
-        card = self._card(box, "Game log")
+        group = self._group(box, "Game log")
         row = QHBoxLayout()
         self.path = QLineEdit(config["log_path"])
         self.path.setPlaceholderText("Found automatically")
+        self.path.setClearButtonEnabled(True)
         self.path.editingFinished.connect(self._set_path)
         browse = QPushButton("Browse…")
         browse.setAutoDefault(False)
         browse.clicked.connect(self._browse)
         row.addWidget(self.path, 1)
         row.addWidget(browse)
-        card.addLayout(row)
-        self.found = label("", "small", wrap=True)
-        card.addWidget(self.found)
+        group.addLayout(row)
+        self.found = label(wrap=True)
+        group.addWidget(self.found)
         self._show_log()
 
-        card = self._card(box, "Behaviour")
-        self._check(card, "Keep recording missions when the window is closed", config["keep_in_tray"],
-                    lambda on: config.__setitem__("keep_in_tray", on), "Ducat stays in the system tray.")
-        self._check(card, "Start when I log in", autostart.enabled(), autostart.set_enabled)
+        group = self._group(box, "General")
+        self._check(group, "Keep running in the system tray when the window is closed", config["keep_in_tray"],
+                    lambda on: config.__setitem__("keep_in_tray", on), "Missions are recorded while Ducat runs.")
+        self._check(group, "Start when I log in", autostart.enabled(), autostart.set_enabled)
 
-        row = QHBoxLayout()
-        row.addWidget(label(f"Ducat {__version__}", "small"), 1)
-        refresh = QPushButton("Update item data now")
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        refresh = buttons.addButton("Update item data", QDialogButtonBox.ButtonRole.ActionRole)
         refresh.setAutoDefault(False)
-        refresh.clicked.connect(lambda: (controller.refresh_data(True), refresh.setText("Updating…"),
-                                         refresh.setEnabled(False)))
-        close = QPushButton("Done")
-        close.setObjectName("primary")
-        close.setDefault(True)
-        close.clicked.connect(self.accept)
-        row.addWidget(refresh)
-        row.addWidget(close)
-        box.addLayout(row)
+        refresh.clicked.connect(lambda: (controller.refresh_data(True), refresh.setEnabled(False)))
+        buttons.rejected.connect(self.reject)
+        box.addWidget(buttons)
         # Wrapped text needs its height worked out for the width it really gets.
-        self.setFixedSize(600, box.totalHeightForWidth(600))
+        self.setFixedSize(WIDTH, box.totalHeightForWidth(WIDTH))
 
     @staticmethod
-    def _card(box, title):
-        frame = QFrame()
-        frame.setObjectName("card")
-        inner = QVBoxLayout(frame)
-        inner.setContentsMargins(18, 14, 18, 14)
-        inner.setSpacing(8)
-        inner.addWidget(label(title, "heading"))
-        box.addWidget(frame)
-        return inner
+    def _group(box, title):
+        group = QGroupBox(title)
+        box.addWidget(group)
+        return QVBoxLayout(group)
 
     @staticmethod
-    def _check(card, text, value, change, note=""):
+    def _check(group, text, value, change, note=""):
         check = QCheckBox(text)
         check.setChecked(value)
         check.toggled.connect(change)
-        card.addWidget(check)
+        group.addWidget(check)
         if note:
-            card.addWidget(label(note, "small", wrap=True))
+            group.addWidget(label(note, muted=True, wrap=True))
 
     def _browse(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Choose EE.log", self.path.text(), "Warframe log (EE.log)")
+        path, _ = QFileDialog.getOpenFileName(self, "Choose EE.log", self.path.text(), LOGS)
         if path:
             self.path.setText(path)
             self._set_path()
@@ -102,5 +95,5 @@ class SettingsDialog(QDialog):
 
     def _show_log(self):
         found = find_log(self.controller.config["log_path"])
-        self.found.setText(f"Using {found}" if found else "No EE.log found. Start Warframe once, or choose the file.")
-        set_state(self.found, "" if found else "bad")
+        self.found.setText(f"Using {found}" if found else "No log found. Start Warframe once, or choose the file.")
+        tint(self.found, "muted" if found else "bad")

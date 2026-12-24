@@ -1,32 +1,38 @@
 """Building blocks shared by the pages."""
 
 from PyQt6.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyModel, Qt, pyqtSignal
-from PyQt6.QtGui import QColor
+from PyQt6.QtGui import QPalette
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QButtonGroup, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton,
+    QAbstractItemView, QComboBox, QCompleter, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QScrollArea, QSplitter,
     QTableView, QVBoxLayout, QWidget)
 
-from . import theme
+from . import look
 
 
-def label(text="", role="", wrap=False, name="", color=""):
+def label(text="", muted=False, wrap=False, bold=False, bigger=0, color="", select=False):
     widget = QLabel(text)
     widget.setTextFormat(Qt.TextFormat.PlainText)
     widget.setWordWrap(wrap)
-    if role:
-        widget.setProperty("role", role)
-    if name:
-        widget.setObjectName(name)
+    if muted:
+        widget.setForegroundRole(QPalette.ColorRole.PlaceholderText)
+    if bold or bigger:
+        font = widget.font()
+        font.setBold(bold)
+        font.setPointSizeF(font.pointSizeF() + bigger)
+        widget.setFont(font)
     if color:
-        widget.setStyleSheet(f"color: {color};")
+        tint(widget, color)
+    if select:
+        widget.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
     return widget
 
 
-def set_state(widget, state):
-    if widget.property("state") != state:
-        widget.setProperty("state", state)
-        widget.style().unpolish(widget)
-        widget.style().polish(widget)
+def tint(widget, name):
+    """Colour a label by name; an empty name gives it back its normal colour."""
+    palette = QPalette()
+    if name:
+        palette.setColor(QPalette.ColorRole.WindowText, look.color(name))
+    widget.setPalette(palette)
 
 
 def clear(layout):
@@ -38,12 +44,80 @@ def clear(layout):
             clear(inner)
 
 
+def scrolling(widget):
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    area.setFrameShape(QFrame.Shape.NoFrame)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    area.setWidget(widget)
+    return area
+
+
+def choice(options, tip=""):
+    """A drop-down list of (text, value) pairs."""
+    box = QComboBox()
+    for text, value in options:
+        box.addItem(text, value)
+    box.setToolTip(tip)
+    return box
+
+
+class Picker(QComboBox):
+    """A long drop-down list that can be searched by typing any part of a name."""
+
+    def __init__(self, hint=""):
+        super().__init__()
+        self.setEditable(True)
+        self.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(16)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.lineEdit().setPlaceholderText(hint)
+        self.completer().setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self.completer().setFilterMode(Qt.MatchFlag.MatchContains)
+        self.lineEdit().editingFinished.connect(self._settle)
+
+    def fill(self, options, chosen=None):
+        """Replace the (text, value) options without announcing a change."""
+        self.blockSignals(True)
+        self.clear()
+        for text, value in options:
+            self.addItem(text, value)
+        self.setCurrentIndex(self.findData(chosen))
+        self.blockSignals(False)
+
+    def _settle(self):
+        """Go back to the last choice when the typed text is not one of the options."""
+        text = self.currentText().strip()
+        found = self.findText(text, Qt.MatchFlag.MatchFixedString)
+        if text and found < 0:
+            found = self.currentIndex()
+        self.setCurrentIndex(found)
+        self.setEditText(self.itemText(found))
+
+    def wheelEvent(self, event):
+        # Scrolling past it should not change it.
+        event.ignore()
+
+
+class SearchBox(QLineEdit):
+    def __init__(self, hint):
+        super().__init__()
+        self.setPlaceholderText(hint)
+        self.setClearButtonEnabled(True)
+
+
 class Column:
-    """One table column: how to get the value it sorts by, and how to show it."""
+    """One table column: the value it sorts by, and how to show it. `color` returns a name from look.COLORS."""
 
     def __init__(self, title, value, text=None, color=None, width=0, number=False, tip=""):
         self.title, self.value, self.color, self.width, self.number, self.tip = title, value, color, width, number, tip
         self.text = text or (lambda row: str(value(row)))
+
+    @property
+    def align(self):
+        side = Qt.AlignmentFlag.AlignRight if self.number else Qt.AlignmentFlag.AlignLeft
+        return side | Qt.AlignmentFlag.AlignVCenter
 
 
 class Rows(QAbstractTableModel):
@@ -70,29 +144,25 @@ class Rows(QAbstractTableModel):
         if role == Qt.ItemDataRole.UserRole:
             return column.value(row)
         if role == Qt.ItemDataRole.ForegroundRole and column.color:
-            color = column.color(row)
-            return QColor(color) if color else None
+            return look.color(column.color(row))
         if role == Qt.ItemDataRole.TextAlignmentRole:
-            side = Qt.AlignmentFlag.AlignRight if column.number else Qt.AlignmentFlag.AlignLeft
-            return side | Qt.AlignmentFlag.AlignVCenter
+            return column.align
         return None
 
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
-        if orientation != Qt.Orientation.Horizontal:
-            return None
-        column = self.columns[section]
-        if role == Qt.ItemDataRole.DisplayRole:
-            return column.title
-        if role == Qt.ItemDataRole.ToolTipRole:
-            return column.tip or None
-        if role == Qt.ItemDataRole.TextAlignmentRole:
-            side = Qt.AlignmentFlag.AlignRight if column.number else Qt.AlignmentFlag.AlignLeft
-            return side | Qt.AlignmentFlag.AlignVCenter
+        if orientation == Qt.Orientation.Horizontal:
+            column = self.columns[section]
+            if role == Qt.ItemDataRole.DisplayRole:
+                return column.title
+            if role == Qt.ItemDataRole.ToolTipRole:
+                return column.tip or None
+            if role == Qt.ItemDataRole.TextAlignmentRole:
+                return column.align
         return None
 
 
 class Filter(QSortFilterProxyModel):
-    """Every word of the search has to appear somewhere in the row's search text."""
+    """Every word of the search has to be somewhere in the row's search text."""
 
     def __init__(self, search_text, parent=None):
         super().__init__(parent)
@@ -100,13 +170,6 @@ class Filter(QSortFilterProxyModel):
         self.words = []
         self.accept = None
         self.setSortRole(Qt.ItemDataRole.UserRole)
-
-    def refresh(self, words=None, accept=None):
-        if words is not None:
-            self.words = words.casefold().split()
-        if accept is not None:
-            self.accept = accept
-        self.invalidateFilter()
 
     def filterAcceptsRow(self, index, parent):
         row = self.sourceModel().rows[index]
@@ -122,149 +185,132 @@ class Filter(QSortFilterProxyModel):
         return self.sourceModel().data(left, role) < self.sourceModel().data(right, role)
 
 
+def plain_table(view):
+    """What all tables have in common."""
+    view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+    view.setAlternatingRowColors(True)
+    view.setShowGrid(False)
+    view.setWordWrap(False)
+    view.setTabKeyNavigation(False)
+    view.verticalHeader().hide()
+    view.verticalHeader().setDefaultSectionSize(view.fontMetrics().height() + 10)
+    view.horizontalHeader().setHighlightSections(False)
+
+
 class Table(QTableView):
+    """A sortable, searchable table of objects. Emits the selected one, or None."""
+
     picked = pyqtSignal(object)
 
-    def __init__(self, columns, search_text, sort=0, descending=True):
+    def __init__(self, columns, search_text, key, sort=0, descending=True):
         super().__init__()
+        self.key = key  # tells rows apart across refreshes
         self.source = Rows(columns, self)
         self.filter = Filter(search_text, self)
         self.filter.setSourceModel(self.source)
         self.setModel(self.filter)
+        plain_table(self)
         self.setSortingEnabled(True)
-        self.sortByColumn(sort, Qt.SortOrder.DescendingOrder if descending else Qt.SortOrder.AscendingOrder)
-        self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.setAlternatingRowColors(True)
-        self.setShowGrid(False)
-        self.setWordWrap(False)
-        self.verticalHeader().hide()
-        self.verticalHeader().setDefaultSectionSize(36)
+        self.sort_by(sort, descending)
         header = self.horizontalHeader()
-        header.setHighlightSections(False)
         for i, column in enumerate(columns):
             if column.width:
-                header.setSectionResizeMode(i, QHeaderView.ResizeMode.Interactive)
                 header.resizeSection(i, column.width)
             else:
                 header.setSectionResizeMode(i, QHeaderView.ResizeMode.Stretch)
         self.selectionModel().currentRowChanged.connect(lambda now, _: self.picked.emit(self.row_at(now)))
 
+    def sort_by(self, column, descending=True):
+        self.sortByColumn(column, Qt.SortOrder.DescendingOrder if descending else Qt.SortOrder.AscendingOrder)
+
     def row_at(self, index):
         return self.source.rows[self.filter.mapToSource(index).row()] if index.isValid() else None
 
-    def set_rows(self, rows, key):
-        """Replace the rows, keeping the selected one selected."""
+    def set_rows(self, rows):
         kept = self.row_at(self.currentIndex())
         self.source.set_rows(rows)
-        if kept is not None:
-            wanted = key(kept)
-            for i in range(self.filter.rowCount()):
-                index = self.filter.index(i, 0)
-                if key(self.row_at(index)) == wanted:
-                    self.setCurrentIndex(index)
-                    return
+        self.select(self.key(kept) if kept is not None else None)
+
+    def select(self, key):
+        """Select the row with this key; without one, tell the page nothing is selected."""
+        for i in range(self.filter.rowCount() if key is not None else 0):
+            index = self.filter.index(i, 0)
+            if self.key(self.row_at(index)) == key:
+                self.setCurrentIndex(index)
+                self.scrollTo(index)
+                return True
         self.picked.emit(None)
+        return False
+
+    def search(self, words):
+        self.filter.words = words.casefold().split()
+        self.filter.invalidateFilter()
+
+    def show_only(self, accept):
+        self.filter.accept = accept
+        self.filter.invalidateFilter()
+
+    def shown(self):
+        return self.filter.rowCount()
 
 
-class Chips(QWidget):
-    """A row of buttons of which one is on."""
+class Details(QScrollArea):
+    """Text beside a table that explains the selected row."""
 
-    chosen = pyqtSignal(str)
-
-    def __init__(self, options):
-        super().__init__()
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(6)
-        self.group = QButtonGroup(self)
-        self.buttons = {}
-        for option in options:
-            button = QPushButton(option)
-            button.setObjectName("chip")
-            button.setCheckable(True)
-            button.clicked.connect(lambda _, o=option: self.chosen.emit(o))
-            self.group.addButton(button)
-            self.buttons[option] = button
-            row.addWidget(button)
-        next(iter(self.buttons.values())).setChecked(True)
-
-    def value(self):
-        return next(o for o, b in self.buttons.items() if b.isChecked())
-
-    def choose(self, option):
-        self.buttons[option].setChecked(True)
-        self.chosen.emit(option)
-
-
-class Page(QWidget):
-    """A titled page. `needs_inventory` pages explain themselves while there is none."""
-
-    def __init__(self, title, subtitle=""):
-        super().__init__()
-        self.setObjectName("page")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        self.body = QVBoxLayout(self)
-        self.body.setContentsMargins(26, 22, 26, 22)
-        self.body.setSpacing(14)
-        self.body.addWidget(label(title, name="title"))
-        self.subtitle = label(subtitle, "muted", wrap=True)
-        self.subtitle.setVisible(bool(subtitle))
-        self.body.addWidget(self.subtitle)
-
-    def set_subtitle(self, text):
-        self.subtitle.setText(text)
-        self.subtitle.setVisible(bool(text))
-
-
-class SearchBox(QLineEdit):
     def __init__(self, hint):
         super().__init__()
-        self.setPlaceholderText(hint)
-        self.setClearButtonEnabled(True)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setMinimumWidth(240)
-
-
-class Details(QFrame):
-    """The panel beside a table that explains the selected row."""
-
-    def __init__(self, hint):
-        super().__init__()
-        self.setObjectName("card")
-        self.setFixedWidth(310)
         self.hint = hint
-        self.box = QVBoxLayout(self)
-        self.box.setContentsMargins(18, 16, 18, 16)
-        self.box.setSpacing(8)
-        self.start()
+        inner = QWidget()
+        self.box = QVBoxLayout(inner)
+        self.box.setContentsMargins(12, 2, 6, 6)
+        self.box.setSpacing(5)
+        self.setWidget(inner)
+        self.empty()
+
+    def clear(self):
+        clear(self.box)
+
+    def empty(self):
+        clear(self.box)
         self.finish(self.hint)
 
-    def start(self, title="", subtitle=""):
+    def start(self, title, subtitle=""):
         clear(self.box)
-        if title:
-            self.box.addWidget(label(title, "heading", wrap=True))
+        self.box.addWidget(label(title, wrap=True, bold=True, bigger=2, select=True))
         if subtitle:
-            self.box.addWidget(label(subtitle, "small", wrap=True))
+            self.box.addWidget(label(subtitle, muted=True, wrap=True))
 
     def section(self, text):
-        self.box.addSpacing(6)
-        self.box.addWidget(label(text, "small"))
+        self.box.addSpacing(8)
+        self.box.addWidget(label(text, bold=True))
 
     def line(self, left, right="", color="", right_color="", note=""):
         row = QHBoxLayout()
-        row.setSpacing(10)
-        text = label(left, wrap=True, color=color)
-        row.addWidget(text, 1)
+        row.addWidget(label(left, wrap=True, color=color), 1)
         if right:
-            row.addWidget(label(right, color=right_color or theme.MUTED), 0, Qt.AlignmentFlag.AlignTop)
-        pair = QVBoxLayout()
-        pair.setSpacing(1)
-        pair.addLayout(row)
+            row.addWidget(label(right, color=right_color), 0, Qt.AlignmentFlag.AlignTop)
+        self.box.addLayout(row)
         if note:
-            pair.addWidget(label(note, "small", wrap=True))
-        self.box.addLayout(pair)
+            self.box.addWidget(label(note, muted=True, wrap=True))
 
     def finish(self, text=""):
         if text:
-            self.box.addWidget(label(text, "muted", wrap=True))
+            self.box.addWidget(label(text, muted=True, wrap=True))
         self.box.addStretch(1)
+
+
+def beside(main, side, share=(5, 2)):
+    """Two widgets with a divider that can be dragged."""
+    splitter = QSplitter()
+    splitter.addWidget(main)
+    splitter.addWidget(side)
+    splitter.setChildrenCollapsible(False)
+    splitter.setStretchFactor(0, share[0])
+    splitter.setStretchFactor(1, share[1])
+    splitter.setSizes([share[0] * 140, share[1] * 140])
+    return splitter
