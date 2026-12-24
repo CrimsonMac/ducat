@@ -103,6 +103,13 @@ class AdviceTest(unittest.TestCase):
         found = advice.sales(own({"volt-bp": 2, "volt-sys-bp": 1}, ["volt", "bronco", "akbronco"]), PRICES)
         self.assertEqual([(s.name, s.count) for s in found], [("Volt Prime Set", 1), ("Volt Prime Blueprint", 1)])
 
+    def test_a_few_odd_trades_do_not_set_the_price(self):
+        prices = Prices({"day": "2026-01-01", "table": {"Serration": {"0": [220, 3, 70, "2026-01-01"]},
+                                                        "Arcane Energize": {"0": [12, 1, 126, "2026-01-01"]}}})
+        self.assertEqual(advice.fair_price(prices, "Serration", "0"), 70)
+        self.assertEqual(advice.fair_price(prices, "Arcane Energize", "0"), 12)
+        self.assertEqual(advice.worth_selling(own(upgrades={"serration": {"0": 77}}), prices), [])
+
     def test_relic_tip_names_an_open_fissure(self):
         world = World([Fissure("Axi", "SolNode401", "MT_CAPTURE", 0, 5000), Fissure("Axi", "X", "MT_DEFENSE", 0, 9000)])
         tip = next(t for t in advice.tips(own({"axi": 1}), PRICES, world, 1000) if t.kind == "relic")

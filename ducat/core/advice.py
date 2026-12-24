@@ -14,7 +14,7 @@ CHANCES = {
 }
 # Quick missions first when several fissures take the same relic.
 QUICK = ("MT_CAPTURE", "MT_EXTERMINATION", "MT_RESCUE", "MT_SABOTAGE")
-MIN_SALES = 3
+MIN_SALES = 5  # on the last day; below that, one odd trade decides the price
 MIN_PRICE = 5
 JUNK_PRICE = 8
 SOON = 5 * 60
@@ -22,11 +22,11 @@ GOAL_BONUS = 60  # platinum a part for a goal counts for on top of its price
 
 
 def fair_price(prices, name, variant=""):
-    """A day with one or two sales says little, so the usual price stands in."""
+    """After a day with few sales, the lower of its price and the usual one. A single absurd trade can spoil either."""
     sale = prices.sale(name, variant) if name else None
     if not sale:
         return 0
-    return sale[0] if sale[1] >= MIN_SALES else sale[2]
+    return sale[0] if sale[1] >= MIN_SALES else min(sale[0], sale[2] or sale[0])
 
 
 def owned_value(inventory, prices, path, name):
@@ -40,8 +40,8 @@ def owned_value(inventory, prices, path, name):
 
 
 def worth_selling(inventory, prices):
-    """The sales worth the trouble of a trade."""
-    return [s for s in sales(inventory, prices) if s.price >= MIN_PRICE]
+    """The sales worth the trouble of a trade, of things that people do buy."""
+    return [s for s in sales(inventory, prices) if s.price >= MIN_PRICE and s.sales >= MIN_SALES]
 
 
 @dataclass
