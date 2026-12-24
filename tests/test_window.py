@@ -10,16 +10,21 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QApplication
 
 from ducat import controller as controller_module
+from ducat.app import Tray
 from ducat.config import Config
 from ducat.core import history
 from ducat.data.arsenal import Arsenal
 from ducat.data.fetch import Offline
 from ducat.data.world import Fissure, World
-from ducat.game.log import Death, Mission
+from ducat.game.log import Death, Mission, read_log
 from ducat.ui.pages import PAGES, damage
+from ducat.ui.riven import RivenDialog
+from ducat.ui.settings import SettingsDialog
 from ducat.ui.window import Window
 
 from .test_advice import CATALOG, PRICES
@@ -30,11 +35,12 @@ SNAPSHOT = {"stacks": {"volt-bp": 3, "axi": 2, "bronco-barrel": 9}, "upgrades": 
             "equipment": {"Suits": [["bronco", 0, []]]}, "at": 1000, "mastery_rank": 7, "platinum": 12, "credits": 5}
 MOD = {"slot": "Primary", "for": "Rifle", "top": 10, "no": []}
 ARSENAL = Arsenal({
+    "rivens": {"Rifle": {"WeaponCritChanceMod": 0.016666}},
     "weapons": {
         "braton": {"n": "Braton Prime", "slot": "Primary", "fits": ["PRIMARY", "Rifle"], "cc": 0.12, "cd": 2,
-                   "at": [["Auto", {"Slash": 32}, 1, False]]},
+                   "at": [["Auto", {"Slash": 32}, 1, False, 0.26]], "om": 1.2},
         "skana": {"n": "Skana", "slot": "Melee", "fits": ["Melee"], "cc": 0.05, "cd": 1.5,
-                  "at": [["Normal attack", {"Slash": 120}, 1, False], ["Heavy attack", {"Slash": 600}, 1, False]]}},
+                  "at": [["Normal attack", {"Slash": 120}, 1, False, 0.16], ["Heavy attack", {"Slash": 600}, 1, False, 0.16]], "om": 1}},
     "mods": {"serration": {**MOD, "n": "Serration", "fx": [["damage", 1.65, False]]},
              "heat": {**MOD, "n": "Hellfire", "top": 5, "fx": [["Heat", 0.9, False]], "no": ["+1% Critical Luck"]}}})
 
@@ -162,6 +168,112 @@ class WindowTest(unittest.TestCase):
         self.window.show_page("today")
         self.assertIn("braton", Config(self.folder / "config.json")["builds"])
         self.assertEqual(self.errors, [])
+
+    def test_goals_page(self):
+        self.give_data()
+        self.window.show_page("goals")
+        page = self.window.pages["goals"]
+        page.picker.setCurrentIndex(page.picker.findData("volt"))
+        page.picker.activated.emit(page.picker.currentIndex())
+        self.assertEqual((page.table.shown(), page.shown.path, page.shown.missing), (1, "volt", ["volt-sys-bp"]))
+        self.assertEqual(page.picker.findData("volt"), -1)
+        self.assertEqual(Config(self.folder / "config.json")["goals"], {"volt": 0})
+        page.drop.click()
+        self.assertEqual((page.table.shown(), page.shown), (0, None))
+        self.assertEqual(self.errors, [])
+
+    def test_checklist(self):
+        self.give_data()
+        self.window.show_page("today")
+        page = self.window.pages["today"].checklist
+        page.refresh()
+        row, task = next((r, t) for r, t in page.rows if t.key == "ayatan")
+        row.setCheckState(0, Qt.CheckState.Checked)
+        self.assertEqual(self.config["ticked"], {"ayatan": task.ends})
+        self.assertIn("(1 of ", row.parent().text(0))
+        page.refresh()
+        row = next(r for r, t in page.rows if t.key == "ayatan")
+        self.assertEqual(row.checkState(0), Qt.CheckState.Checked)
+        row.setCheckState(0, Qt.CheckState.Unchecked)
+        self.assertEqual(self.config["ticked"], {})
+        page._hide("ayatan")
+        self.assertNotIn("ayatan", [t.key for _, t in page.rows])
+        page.unhide.click()
+        self.assertIn("ayatan", [t.key for _, t in page.rows])
+        page.tick()
+        self.assertEqual(self.errors, [])
+
+    def test_kept_logs_on_the_log_page(self):
+        first = self.log.read_text()
+        self.log.write_text("\n".join(LINES[:-1]).replace("11:11:39", "12:22:22") + "\n")
+        self.spin(lambda: len(self.controller.kept_logs()) == 1)
+        self.window.show_page("log")
+        page = self.window.pages["log"]
+        self.spin(lambda: page.which.count() == 2 and page.book)
+        page.which.setCurrentIndex(1)
+        self.spin(lambda: page.book)
+        self.assertEqual(page.book.lines[0].decode(), LINES[0])
+        copy = self.controller.save_log_copy(self.folder / "Downloads", source=page.opened_file)
+        self.assertEqual((copy.read_text(), copy.suffixes), (first, [".log"]))
+        page.which.setCurrentIndex(0)
+        self.spin(lambda: page.book and page.opened_file is None)
+        self.controller.set_keep_logs(False)
+        lines = len(page.book)
+        with self.log.open("a") as f:
+            f.write("12.000 Sys [Info]: not kept\n")
+        self.spin(lambda: len(page.book) == lines + 1)
+        self.controller.set_keep_logs(True)  # turned on in the middle of a session
+        self.spin(lambda: b"not kept" in read_log(self.controller.keeper.path))
+        self.assertEqual(self.errors, [])
+
+    def test_builds_from_the_inventory(self):
+        rolls = [[["WeaponCritChanceMod", 536870911]], []]
+        self.give_data({**SNAPSHOT, "builds": [["braton", "A", [["serration", 4, None], ["other", 0, None],
+                                                                ["/riven", 8, rolls]]]]})
+        self.window.show_page("damage")
+        page = self.window.pages["damage"]
+        self.spin(lambda: page.arsenal)
+        self.assertTrue(page.equipped.isVisible())
+        page.equipped.setCurrentIndex(1)
+        page.equipped.activated.emit(1)
+        self.assertEqual([(m.currentText(), r.value()) for m, r in page.mods[:3]], [("Serration", 4), ("Riven", 0), ("", 0)])
+        self.assertTrue(page.edits[1].isVisible() and not page.mods[1][1].isVisible())
+        stat, share = page.rivens[1][0]
+        self.assertEqual((stat, round(share, 2)), ("crit_chance", 2.7))
+        dialog = RivenDialog(page.rivens[1])
+        self.assertEqual(dialog.stats(), [[stat, share]])
+        dialog.rows[1][0].setCurrentIndex(dialog.rows[1][0].findData("vs Grineer"))
+        dialog.rows[1][1].setValue(1.45)
+        self.assertEqual(dialog.stats()[1], ["vs Grineer", 0.45])
+        page.weapon.setCurrentIndex(page.weapon.findText("Skana"))
+        self.assertFalse(page.equipped.isVisible())
+        page.weapon.setCurrentIndex(page.weapon.findText("Braton Prime"))
+        self.assertEqual(page.rivens[1], [[stat, share]])
+        self.assertEqual(self.errors, [])
+
+    def test_notifications_open_their_page(self):
+        tray = Tray(QIcon(), self.window)
+        self.window.show_page("log")
+        self.window.hide()
+        with mock.patch.object(tray, "showMessage") as shown:
+            self.controller.notifier.message.emit("Foundry", "Volt Prime is ready to claim.", "today")
+        self.assertEqual(shown.call_args[0][:2], ("Foundry", "Volt Prime is ready to claim."))
+        tray.messageClicked.emit()
+        self.assertTrue(self.window.isVisible())
+        self.assertEqual(self.window.stack.currentWidget().key, "today")
+
+    def test_settings_window(self):
+        dialog = SettingsDialog(self.controller, self.window)
+        self.assertLess(dialog.height(), 760)
+        with mock.patch.object(self.controller, "refresh_world") as fetch:
+            self.window.hide()
+            fetch.assert_not_called()
+            self.assertFalse(self.controller._world_timer.isActive())
+            self.controller.set_notify("baro", True)
+            fetch.assert_called_once()
+            self.assertEqual(self.controller._world_timer.interval(), controller_module.WORLD_HIDDEN)
+            self.controller.set_notify("baro", False)
+            self.assertFalse(self.controller._world_timer.isActive())
 
     def test_saving_a_copy_never_overwrites(self):
         target = self.folder / "Downloads"

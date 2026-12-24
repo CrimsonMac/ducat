@@ -5,7 +5,8 @@ import time
 from PyQt6.QtWidgets import QHBoxLayout
 
 from ...core import advice
-from ...data.world import ERAS
+from ...core.missions import describe
+from ...game.log import SELF
 from ...text import ago, counted, plat, when
 from ..widgets import Column, Details, SearchBox, Table, beside, choice, label
 from .base import Page
@@ -53,25 +54,12 @@ class MissionsPage(Page):
         which = self.which.currentData()
         self.table.show_only(lambda m: not which or bool(m[which]))
 
-    @staticmethod
-    def _title(name):
-        """Places the export does not know are logged as "SURVIVAL (Fornax)"; the type has its own column."""
-        kind, _, rest = name.partition(" (")
-        return rest.partition(")")[0] or (kind.title() if kind.isupper() else kind)
-
     def _price(self, path):
         return advice.fair_price(self.controller.prices, self.controller.catalog.price_name(path))
 
     def refresh(self):
         c = self.controller
-        rows = c.history.recent()
-        for m in rows:
-            name, planet, kind = c.catalog.node(m["node"], m["kind"])
-            kind = c.catalog.kinds.get(m["kind"]) or kind
-            m["title"] = f"{name}, {planet}" if name and planet else self._title(m["name"])
-            m["type"] = ", ".join(x for x in (kind, ERAS.get(m["tier"]), "Steel Path" if m["steel"] else "") if x)
-            m["seconds"] = max(0, m["ended"] - m["started"])
-            m["value"] = sum(map(self._price, m["rewards"]))
+        rows = describe(c.history.recent(), c.catalog, c.prices)
         self.table.set_rows(rows)
         self._filter()
         week = [m for m in rows if m["started"] > time.time() - 7 * 86400]
@@ -90,6 +78,9 @@ class MissionsPage(Page):
             return
         name = self.controller.catalog.name
         self.details.start(m["title"], f"{m['type']}. {RESULTS[m['result']]} {ago(m['ended'])}.")
+        if m["host"]:
+            host = "You hosted" if m["host"] == SELF else f"Hosted by {m['host']}"
+            self.details.finish(host + (f", squad of {m['squad']}." if m["squad"] > 1 else "."), stretch=False)
         if m["rewards"]:
             self.details.section("Relic rewards")
             for path in m["rewards"]:

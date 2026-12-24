@@ -35,7 +35,7 @@ class RelicsPage(Page):
                    lambda r: percent(r.wanted_chance) if r.wanted else "–", width=110, number=True,
                    color=lambda r: "good" if r.wanted else "", tip="Chance of a part you still need"),
             Column("Score", lambda r: r.score, lambda r: f"{r.score:.0f}", width=70, number=True,
-                   tip="Platinum per run, where a part you need counts for its price plus 10"),
+                   tip="Platinum per run, where a part you need counts for its price plus 10,\nor plus 60 when it is for one of your goals"),
         ], self._words, key=lambda r: r.path, sort=5)
         self.details = Details("Select a relic to see what is in it.")
         self.box.addWidget(beside(self.table, self.details), 1)
@@ -66,5 +66,6 @@ class RelicsPage(Page):
         for path, count, rarity, chance, price in plan.rewards:
             name = (f"{count}× " if count > 1 else "") + self.controller.catalog.name(path)
             self.details.line(name, plat(price), rarity,
-                              note=percent(chance) + (", you need this" if path in wanted else ""))
+                              note=percent(chance) + (", for one of your goals" if path in plan.for_goals else
+                                                     ", you need this" if path in wanted else ""))
         self.details.finish()

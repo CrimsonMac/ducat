@@ -27,6 +27,12 @@ def label(text="", muted=False, wrap=False, bold=False, bigger=0, color="", sele
     return widget
 
 
+def bold_font(widget):
+    font = widget.font()
+    font.setBold(True)
+    return font
+
+
 def tint(widget, name):
     """Colour a label by name; an empty name gives it back its normal colour."""
     palette = QPalette()
@@ -298,10 +304,11 @@ class Details(QScrollArea):
         if note:
             self.box.addWidget(label(note, muted=True, wrap=True))
 
-    def finish(self, text=""):
+    def finish(self, text="", stretch=True):
         if text:
             self.box.addWidget(label(text, muted=True, wrap=True))
-        self.box.addStretch(1)
+        if stretch:
+            self.box.addStretch(1)
 
 
 def beside(main, side, share=(5, 2)):

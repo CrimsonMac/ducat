@@ -6,7 +6,7 @@ from PyQt6.QtCore import QMetaType, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import QMessageBox
 
-LOGS = "Warframe logs (*.log);;All files (*)"
+LOGS = "Warframe logs (*.log *.log.gz);;All files (*)"
 
 
 def show_in_folder(path):
@@ -28,9 +28,9 @@ def show_in_folder(path):
     QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
 
 
-def save_log(controller, parent):
-    """Copy the current log to the downloads folder and say where it went."""
-    if not controller.log_path:
+def save_log(controller, parent, source=None):
+    """Copy a log, normally the current one, to the downloads folder and say where it went."""
+    if not (source or controller.log_path):
         QMessageBox.warning(parent, "No log", "Warframe's log was not found. Choose it in Settings.")
         return
 
@@ -45,4 +45,4 @@ def save_log(controller, parent):
         if box.clickedButton() is show:
             show_in_folder(path)
 
-    controller.jobs.run(controller.save_log_copy, saved)
+    controller.jobs.run(lambda: controller.save_log_copy(source=source), saved)

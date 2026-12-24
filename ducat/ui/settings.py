@@ -1,5 +1,9 @@
 """The settings window. Changes apply at once."""
 
+from functools import partial
+
+from PyQt6.QtCore import QUrl
+from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHBoxLayout, QLineEdit, QPushButton, QSpinBox,
     QVBoxLayout)
@@ -50,6 +54,30 @@ class SettingsDialog(QDialog):
         self.found = label(wrap=True)
         group.addWidget(self.found)
         self._show_log()
+        self._check(group, "Keep the logs of earlier sessions", config["keep_logs"], controller.set_keep_logs)
+        row = QHBoxLayout()
+        row.addWidget(label("Delete the oldest ones above:"))
+        size = QSpinBox()
+        size.setRange(50, 20_000)
+        size.setSingleStep(50)
+        size.setSuffix(" MB")
+        size.setValue(config["keep_logs_mb"])
+        size.valueChanged.connect(controller.set_keep_logs_size)
+        row.addWidget(size)
+        row.addStretch(1)
+        show = QPushButton("Open folder")
+        show.setAutoDefault(False)
+        show.clicked.connect(self._show_kept)
+        row.addWidget(show)
+        group.addLayout(row)
+
+        group = self._group(box, "Notifications")
+        self._check(group, "Foundry items are finished", config["notify_foundry"], partial(controller.set_notify, "foundry"))
+        self._check(group, "Baro Ki'Teer has arrived", config["notify_baro"], partial(controller.set_notify, "baro"))
+        self._check(group, "A fissure opens for a relic you own with a part for one of your goals",
+                    config["notify_fissures"], partial(controller.set_notify, "fissures"),
+                    "They need the system tray. With Baro or fissures on, Ducat also fetches live missions while its "
+                    "window is closed, every five minutes.")
 
         group = self._group(box, "General")
         self._check(group, "Keep running in the system tray when the window is closed", config["keep_in_tray"],
@@ -79,6 +107,11 @@ class SettingsDialog(QDialog):
         group.addWidget(check)
         if note:
             group.addWidget(label(note, muted=True, wrap=True))
+
+    def _show_kept(self):
+        folder = self.controller.keeper.folder
+        folder.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def _browse(self):
         path, _ = QFileDialog.getOpenFileName(self, "Choose EE.log", self.path.text(), LOGS)

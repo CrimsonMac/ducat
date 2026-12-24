@@ -1,18 +1,22 @@
 """The damage calculator."""
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QDoubleSpinBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QSpinBox,
-    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+    QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout,
+    QHeaderView, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
+from ...core import riven
 from ...core.damage import SCREEN_LIMIT, Setup, calculate
 from ...core.enemies import ENEMIES
 from ...data import arsenal
+from ...text import counted
 from .. import look
+from ..riven import RivenDialog
 from ..widgets import Details, Picker, beside, choice, label, plain_table, scrolling
 from .base import Page
 
 SLOTS = 8
+RIVEN = "riven"  # stands for the path of a mod
 FIRST = "Braton Prime"
 RIGHT = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
 
@@ -31,7 +35,7 @@ def whole(low, high, value, suffix=""):
 
 class DamagePage(Page):
     key, title = "damage", "Damage"
-    watches = ()
+    watches = ("inventory",)
     needs_items = False
 
     def build(self):
@@ -48,20 +52,29 @@ class DamagePage(Page):
         self.attack = choice([])
         self.form.addRow("Weapon:", self.weapon)
         self.form.addRow("Attack:", self.attack)
+        self.equipped = choice([], "The mods on this weapon in the game, as of your last inventory")
+        self.equipped.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.equipped.activated.connect(self._equip)
+        self.equipped_label = label("Your builds:")
+        self.form.addRow(self.equipped_label, self.equipped)
         self.form.addRow(self._line())
 
         grid = QGridLayout()
         grid.setColumnStretch(0, 1)
-        self.mods = []
+        self.mods, self.edits, self.rivens = [], [], [[] for _ in range(SLOTS)]
         for i in range(SLOTS):
             mod, rank = Picker("Empty"), whole(0, 10, 0)
             rank.setPrefix("Rank ")
             rank.setEnabled(False)
             mod.currentIndexChanged.connect(lambda _, i=i: self._mod_chosen(i))
             rank.valueChanged.connect(self._update)
+            edit = QPushButton("Stats…")
+            edit.clicked.connect(lambda _, i=i: self._edit_riven(i))
             grid.addWidget(mod, i, 0)
             grid.addWidget(rank, i, 1)
+            grid.addWidget(edit, i, 1)
             self.mods.append((mod, rank))
+            self.edits.append(edit)
         mods = label("Mods:")
         mods.setToolTip("In the order they are fitted, because that decides how elements combine")
         self.form.addRow(mods, grid)
@@ -78,7 +91,7 @@ class DamagePage(Page):
         self.times.setRange(0, 1000)
         self.times.setValue(1)
         self.times.setPrefix("×")
-        self.times.setToolTip("Multiplies everything, like Roar (×1.5 at 100% strength) or a Riven's faction bonus")
+        self.times.setToolTip("Multiplies everything, like Roar (×1.5 at 100% strength), and status damage twice")
         self.form.addRow("Other multiplier:", self.times)
         self.form.addRow(self._line())
 
@@ -135,6 +148,10 @@ class DamagePage(Page):
 
     # Loading and remembering
 
+    def refresh(self):
+        if self.arsenal:
+            self._list_equipped()
+
     def opened(self):
         if self.arsenal or self.loading:
             return
@@ -167,9 +184,62 @@ class DamagePage(Page):
         builds = dict(self.controller.config["builds"])
         builds["last"] = self.weapon_path
         builds[self.weapon_path] = {
-            "attack": self.attack.currentIndex(), "mods": [[m.currentData(), r.value()] for m, r in self.mods],
+            "attack": self.attack.currentIndex(), "mods": self._chosen(),
             "combo": self.combo.value(), "extra": self.extra.value(), "times": self.times.value()}
         self.controller.config["builds"] = builds
+
+    def _chosen(self):
+        """The mods as they are remembered: [path, rank], and the stats of a Riven."""
+        return [[mod.currentData(), rank.value(), *([stats] if mod.currentData() == RIVEN else [])]
+                for (mod, rank), stats in zip(self.mods, self.rivens)]
+
+    def _fit(self, stored):
+        """Put remembered or equipped mods in the slots."""
+        fits = self.arsenal.mods_for(self.arsenal.weapons[self.weapon_path])
+        options = [("Riven", RIVEN), *((self.arsenal.mods[p]["n"], p) for p in fits)]
+        for i, (mod, _) in enumerate(self.mods):
+            path, rank, *stats = stored[i] if i < len(stored) else (None, 0)
+            self.rivens[i] = stats[0] if stats and stats[0] else []
+            mod.fill(options, path)
+            self._limit_rank(i, rank)
+
+    def _list_equipped(self):
+        snapshot = self.controller.snapshot or {}
+        builds = [b for b in snapshot.get("builds", ()) if b[0] == self.weapon_path]
+        self.equipped.clear()
+        self.equipped.addItem("Choose one to load it", None)
+        for _, name, mods in builds:
+            self.equipped.addItem(f"Configuration {name}" if len(name) == 1 else name, mods)
+        self.equipped.setVisible(bool(builds))
+        self.equipped_label.setVisible(bool(builds))
+
+    def _equip(self):
+        mods = self.equipped.currentData()
+        if not mods:
+            return
+        weapon = self.arsenal.weapons[self.weapon_path]
+        fits, stored, skipped = set(self.arsenal.mods_for(weapon)), [], 0
+        for path, rank, rolls in mods:
+            if rolls:
+                values = self.arsenal.rivens.get(riven.family(weapon), {})
+                stored.append([RIVEN, 0, riven.stats(rolls, rank, values, weapon["om"])])
+            elif path in fits:
+                stored.append([path, rank])
+            else:
+                skipped += 1
+        self.filling = True
+        self._fit(stored[:SLOTS])
+        self.filling = False
+        self._update()
+        if skipped:
+            self.said.emit(f"{counted(skipped, 'mod')} left out that Ducat cannot calculate with, "
+                           "or that do not change damage.")
+
+    def _edit_riven(self, i):
+        dialog = RivenDialog(self.rivens[i], self)
+        if dialog.exec():
+            self.rivens[i] = dialog.stats()
+            self._update()
 
     def _weapon_chosen(self):
         path = self.weapon.currentData()
@@ -183,13 +253,8 @@ class DamagePage(Page):
         for name, *_ in weapon["at"]:
             self.attack.addItem(name)
         self.attack.setCurrentIndex(min(build.get("attack", 0), len(weapon["at"]) - 1))
-        fits = self.arsenal.mods_for(weapon)
-        options = [(self.arsenal.mods[p]["n"], p) for p in fits]
-        stored = build.get("mods", [])
-        for i, (mod, rank) in enumerate(self.mods):
-            chosen, at = stored[i] if i < len(stored) else (None, 0)
-            mod.fill(options, chosen)
-            self._limit_rank(i, at)
+        self._fit(build.get("mods", []))
+        self._list_equipped()
         self.combo.setValue(build.get("combo", 1))
         self.extra.setValue(build.get("extra", 0))
         self.times.setValue(build.get("times", 1))
@@ -202,7 +267,9 @@ class DamagePage(Page):
     def _limit_rank(self, i, value=None):
         mod, rank = self.mods[i]
         path = mod.currentData()
-        top = self.arsenal.mods[path]["top"] if path else 0
+        top = self.arsenal.mods[path]["top"] if path and path != RIVEN else 0
+        rank.setVisible(path != RIVEN)
+        self.edits[i].setVisible(path == RIVEN)
         rank.setEnabled(bool(path))
         rank.setRange(0, top)
         rank.setValue(top if value is None else value)
@@ -211,18 +278,23 @@ class DamagePage(Page):
         if self.arsenal:
             self._limit_rank(i)
             self._update()
+            if self.mods[i][0].currentData() == RIVEN and not self.rivens[i]:
+                QTimer.singleShot(0, lambda: self._edit_riven(i))
 
     # The result
 
     def _setup(self, weapon):
-        name, damage, projectiles, area = weapon["at"][max(0, self.attack.currentIndex())]
+        name, damage, projectiles, area, status = weapon["at"][max(0, self.attack.currentIndex())]
         effects = []
-        for mod, rank in self.mods:
-            if path := mod.currentData():
+        for (mod, rank), stats in zip(self.mods, self.rivens):
+            path = mod.currentData()
+            if path == RIVEN:
+                effects += [[stat, share, False] for stat, share in stats]
+            elif path:
                 card = self.arsenal.mods[path]
                 share = (rank.value() + 1) / (card["top"] + 1)
                 effects += [[stat, value * share, sometimes] for stat, value, sometimes in card["fx"]]
-        return Setup(damage, weapon["cc"], weapon["cd"], projectiles, area, effects, self.stacked.isChecked(),
+        return Setup(damage, weapon["cc"], weapon["cd"], projectiles, status, area, effects, self.stacked.isChecked(),
                      self.statuses.value(), self.combo.value(), name.startswith("Heavy"), self.extra.value() / 100,
                      self.times.value())
 
@@ -258,6 +330,14 @@ class DamagePage(Page):
         d.line("Average damage to the body", amount(result.average))
         d.line("Critical chance", f"{result.crit_chance * 100:.1f}%")
         d.line("Critical damage", f"×{result.crit_damage:.2f}")
+        d.line("Status chance" + (", each projectile" if result.projectiles != 1 else ""),
+               f"{result.status_chance * 100:.1f}%")
+        if result.effects and result.status_chance:
+            d.section("Status effects that deal damage")
+            for e in result.effects:
+                each = f"{amount(e.tick)} a tick for {e.ticks} ticks" if e.ticks > 1 else "Once"
+                d.line(e.kind, amount(e.total), note=f"{each}, {e.per_shot:.2f} for each shot on average")
+            d.line("Average for each shot", amount(result.from_status), note="Comes on top of the damage of the hits.")
         d.section(f"{enemy.name}, level {self.level.value()}")
         d.line("Health", amount(result.health))
         if result.shields:
@@ -268,12 +348,12 @@ class DamagePage(Page):
         d.section("Damage before armor")
         for kind, value in sorted(result.types.items(), key=lambda t: -t[1]):
             d.line(kind, amount(value))
-        ignored = [f"{mod.currentText()}: {line}" for mod, _ in self.mods if mod.currentData()
+        ignored = [f"{mod.currentText()}: {line}" for mod, _ in self.mods if mod.currentData() in self.arsenal.mods
                    for line in self.arsenal.mods[mod.currentData()]["no"]]
         if ignored:
             d.section("Not counted")
             for line in ignored:
                 d.line(line)
         d.box.addSpacing(10)
-        d.finish("Calculated, because the game does not log the damage you deal. Status effects over time, "
-                 "warframe abilities and set bonuses are not included.")
+        d.finish("Calculated, because the game does not log the damage you deal. Status effects count "
+                 "average crits and the body. Warframe abilities and set bonuses are not included.")

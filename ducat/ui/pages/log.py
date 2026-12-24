@@ -8,9 +8,9 @@ from PyQt6.QtGui import QFontDatabase
 from PyQt6.QtWidgets import (
     QFileDialog, QHBoxLayout, QHeaderView, QPlainTextEdit, QPushButton, QSplitter, QTableView, QVBoxLayout, QWidget)
 
-from ...game.log import LogTail
+from ...game.log import LogTail, read_log
 from ...game.logbook import TOPICS, Logbook
-from ...text import counted, date
+from ...text import counted, date, when
 from .. import look
 from ..files import LOGS, save_log
 from ..widgets import SearchBox, choice, label, plain_table
@@ -126,15 +126,15 @@ class LogPage(Page):
 
         bar = QHBoxLayout()
         self.about = label(muted=True)
-        self.back = QPushButton("Back to the current log")
-        self.back.clicked.connect(lambda: self.open_file(None))
-        choose = QPushButton("Open a saved log…")
+        self.which = choice([], "The current log, and those of earlier sessions that Ducat kept")
+        self.which.currentIndexChanged.connect(lambda: self.open_file(self.which.currentData()))
+        choose = QPushButton("Open a file…")
         choose.clicked.connect(self._choose)
         self.save = QPushButton("Save a copy")
-        self.save.setToolTip("Copy the current log to your downloads folder")
-        self.save.clicked.connect(lambda: save_log(self.controller, self.window()))
+        self.save.setToolTip("Copy this log to your downloads folder")
+        self.save.clicked.connect(lambda: save_log(self.controller, self.window(), self.opened_file))
         bar.addWidget(self.about, 1)
-        for button in (self.back, choose, self.save):
+        for button in (self.which, choose, self.save):
             bar.addWidget(button)
         self.box.addLayout(bar)
 
@@ -146,6 +146,7 @@ class LogPage(Page):
         self.view.currentIndexChanged.connect(lambda: self._filter())
         self.topic.currentIndexChanged.connect(lambda: self._filter())
         self.controller.watcher.grew.connect(self._grew)
+        self.controller.keeper.changed.connect(self._list)
         self._show(QModelIndex())
 
     # Reading
@@ -165,18 +166,36 @@ class LogPage(Page):
         self.forget.start()
 
     def refresh(self):
-        self.save.setEnabled(bool(self.controller.log_path))
+        self._list()
         if not self.tail or Path(self.tail.path) != Path(self.path or ""):
             self._load()
 
+    def _list(self):
+        """The logs to choose from."""
+        options = [("Current log", "")] + [(when(k.started), str(k.path)) for k in self.controller.kept_logs()]
+        shown = str(self.opened_file or "")
+        if shown not in [path for _, path in options]:
+            options.append((self.opened_file.name, shown))
+        if options != [(self.which.itemText(i), self.which.itemData(i)) for i in range(self.which.count())]:
+            self.which.blockSignals(True)
+            self.which.clear()
+            for text, path in options:
+                self.which.addItem(text, path)
+            self.which.blockSignals(False)
+        self.which.blockSignals(True)
+        self.which.setCurrentIndex(self.which.findData(shown))
+        self.which.blockSignals(False)
+        self.save.setEnabled(bool(self.path))
+
     def open_file(self, path):
-        self.opened_file = path
+        self.opened_file = Path(path) if path else None
+        self._list()
         self._load()
 
     def _choose(self):
         path, _ = QFileDialog.getOpenFileName(self, "Open a saved log", "", LOGS)
         if path:
-            self.open_file(Path(path))
+            self.open_file(path)
 
     def _name(self, path):
         catalog = self.controller.catalog
@@ -184,8 +203,7 @@ class LogPage(Page):
 
     def _load(self):
         self.loading += 1
-        this, path = self.loading, self.path
-        self.back.setVisible(bool(self.opened_file))
+        this, path, saved = self.loading, self.path, bool(self.opened_file)
         self.book = self.tail = None
         self.lines.show(Logbook(), [])
         self._show(QModelIndex())
@@ -197,7 +215,7 @@ class LogPage(Page):
 
         def work():
             book, tail = Logbook(self._name), LogTail(path)
-            book.add(tail.lines())
+            book.add(read_log(path).split(b"\n") if saved else tail.lines())
             return book, tail
 
         def loaded(result, error):

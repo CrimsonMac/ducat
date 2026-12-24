@@ -49,6 +49,13 @@ class Tray(QSystemTrayIcon):
         self.menu.addAction("Quit", QApplication.quit)
         self.setContextMenu(self.menu)
         self.activated.connect(self._clicked)
+        self.page = ""  # what the last notification was about
+        window.controller.notifier.message.connect(self._notify)
+        self.messageClicked.connect(lambda: (window.show_page(self.page), self.open()))
+
+    def _notify(self, title, text, page):
+        self.page = page
+        self.showMessage(title, text, self.icon())
 
     def open(self):
         self.window.show()

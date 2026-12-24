@@ -5,12 +5,13 @@ import time
 from PyQt6.QtCore import QEvent, Qt, pyqtSignal
 from PyQt6.QtGui import QPalette
 from PyQt6.QtWidgets import (
-    QFrame, QHBoxLayout, QHeaderView, QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+    QFrame, QHBoxLayout, QHeaderView, QPushButton, QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ...core import advice
 from ...text import counted, span
 from .. import look
-from ..widgets import beside, clear, label, scrolling
+from ..checklist import Checklist
+from ..widgets import beside, bold_font, clear, label, scrolling
 from .base import Page
 
 ERAS = ("Lith", "Meso", "Neo", "Axi", "Requiem", "Omnia")
@@ -81,14 +82,19 @@ class TodayPage(Page):
         self.tips.setSpacing(2)
 
         self.fissures = QTreeWidget()
-        self.fissures.setHeaderLabels(["Open fissures", "Ends in"])
+        self.fissures.setHeaderLabels(["Fissure", "Ends in"])
         self.fissures.setSelectionMode(QTreeWidget.SelectionMode.NoSelection)
         self.fissures.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         header = self.fissures.header()
         header.setStretchLastSection(False)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        self.box.addWidget(beside(scrolling(inner), self.fissures, (3, 2)))
+        self.checklist = Checklist(self.controller)
+        tabs = QTabWidget()
+        tabs.setDocumentMode(True)
+        tabs.addTab(self.fissures, "Fissures")
+        tabs.addTab(self.checklist, "Checklist")
+        self.box.addWidget(beside(scrolling(inner), tabs, (3, 2)))
 
     def refresh(self):
         c = self.controller
@@ -110,6 +116,7 @@ class TodayPage(Page):
             self._offer()
         self.tips.addStretch(1)
         self._fill_fissures()
+        self.checklist.refresh()
 
     def _say(self, title, *lines):
         self.tips.addWidget(label(title, bold=True, bigger=2, wrap=True))
@@ -157,9 +164,7 @@ class TodayPage(Page):
             count = sum(n for e, n in owned.items() if found[0].takes(e))
             head = QTreeWidgetItem([era + (f"  ({counted(count, 'relic')})" if c.inventory else "")])
             head.setForeground(0, look.color(era))
-            font = self.fissures.font()
-            font.setBold(True)
-            head.setFont(0, font)
+            head.setFont(0, bold_font(self.fissures))
             self.fissures.addTopLevelItem(head)
             for f in sorted(found, key=lambda f: (f.steel_path, f.closes)):
                 where = advice.place(c.catalog, f) + (", Steel Path" if f.steel_path else "")
@@ -171,6 +176,7 @@ class TodayPage(Page):
         self.fissures.expandAll()
 
     def tick(self):
+        self.checklist.tick()
         now = time.time()
         if any(closes <= now for _, closes in self.times):
             self.update_page()
