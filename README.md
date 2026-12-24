@@ -1,6 +1,6 @@
 # Ducat
 
-A lightweight Warframe companion for Linux. It reads your inventory from the running game and tells you what to do with it: which relics to open, what you can build, and what you can sell without losing something you still need. It also keeps a mission history, makes the game's log readable and calculates damage.
+A lightweight Warframe companion for Linux. It reads your inventory from the running game and tells you what to do with it: which relics to open, what you can build, and what you can sell without losing something you still need. It also keeps a mission history and the game's logs, shows where connections broke, and calculates damage.
 
 There is no overlay, no account and no browser engine. It sits in the tray and wakes up when the game writes to its log.
 
@@ -16,15 +16,19 @@ There is no overlay, no account and no browser engine. It sits in the tray and w
 
 ## Features
 
-- **Today.** A short list of what is worth doing now: the best relic for a fissure that is open, items waiting in the Foundry, gear you have every part for, spares worth selling, and Baro Ki'Teer. Each tip says why.
+- **Today.** A short list of what is worth doing now: the best relic for a fissure that is open, items waiting in the Foundry, gear you have every part for, spares worth selling, and Baro Ki'Teer. Each tip says why. Beside it are the open fissures and a checklist of daily, weekly and Nightwave tasks with the time left.
+- **Goals.** Pick something you want to build. Ducat shows which parts are missing, which of your relics can hold them, which missions drop the other relics, and what buying the parts costs.
 - **Collection.** Everything you own, searchable, with prices, trends and ducats. **Spare** shows only copies you can sell; parts still needed for something you have not mastered are held back.
 - **Relics.** Your relics ranked by the parts you still need and the platinum an average run brings.
 - **Mastery.** What is missing, ready to build, not at max rank or mastered. Select an item to see its parts, what you have, and which of your relics contain the rest.
 - **Missions.** A history of your missions with the time, result, relic rewards, what was new in your inventory afterwards, and what downed you. The game erases its log at every launch; Ducat keeps this part.
-- **Damage.** Pick a weapon, its mods and an enemy, and see what a hit does with and without a crit, to the body and to a weak point. It also says when a hit is too big for the game to display and shows up as a negative number.
-- **Log.** The game's log with the important lines in plain words, as it is being written or from a saved file. Search it, filter by topic, or show only warnings and errors. One button saves a copy to your downloads folder.
+- **Statistics.** Time, success and platinum per hour by mission type, week by week, plus your relic rewards and what downs you most.
+- **Connection.** For every session: how often the host stopped answering, squadmates you lost as host, and host changes, with the time and the mission. It also counts them by host.
+- **Damage.** Pick a weapon, its mods and an enemy, and see what a hit does with and without a crit, to the body and to a weak point. It also says when a hit is too big for the game to display and shows up as a negative number. Rivens and the status effects that deal damage are included, and the builds on your own weapons can be loaded from your inventory.
+- **Log.** The game's log with the important lines in plain words, as it is being written, from an earlier session or from a file. Search it, filter by topic, or show only warnings and errors. One button saves a copy to your downloads folder. The game erases its log at every launch, so Ducat keeps a compressed copy of each session.
 - **Real prices.** Prices come from completed sales, not from asking prices, so one absurd listing does not change them.
-- **Light.** Nothing polls the game. Live missions are only fetched while the window is open.
+- **Notifications**, if you turn them on: a finished Foundry item, Baro Ki'Teer's arrival, or a fissure for a relic that can help one of your goals.
+- **Light.** Nothing polls the game. Live missions are only fetched while the window is open, or for the notifications that need them.
 
 ## Requirements
 
@@ -55,13 +59,21 @@ Start Ducat and press **Connect inventory** on the Today page. Then start Warfra
 
 **Older logs.** If you kept copies of EE.log, add their missions with **File → Import missions from logs**, or with `ducat --import-logs EE-1.log EE-2.log`.
 
-**Saving the log.** **Save a copy** on the Log page, in the File menu or in the tray menu puts the current log in your downloads folder as `EE-2026-12-24_21-35-10.log`, with the date and time of saving.
+**Checklist.** Sortie, Archon Hunt, Netracells, Steel Path incursions, the Ayatan hunt, Clem and Kahl are ticked off by themselves once your inventory shows they are done. Tick the others yourself; ticks go away when the task comes back. Right-click a task to hide it.
+
+**Goals.** The chances for missions are for one reward and count every relic that can hold a missing part. Relics from bounties are not included. If you already own the item, the goal is one more of it.
+
+**Connection.** "Host lost" means the host stopped answering for 20 seconds. "Host changes" also counts hosts who simply left. Sessions show up from the first log Ducat has read; import older logs to add theirs.
+
+**Kept logs.** They are kept while Ducat runs, up to 500 MB, and the oldest are deleted first. Change that under **Settings → Game log**. Logs contain the names and internet addresses of people you played with, so think twice before you share one.
+
+**Saving the log.** **Save a copy** on the Log page, in the File menu or in the tray menu puts the current log in your downloads folder as `EE-2026-12-24_21-35-10.log`, with the date and time of saving. Kept logs are saved under the time their session began.
 
 **Reading the log.** **Highlights** shows the lines Ducat can explain. Select one and press **Show the lines around it** to see what else happened at that moment.
 
-**Damage.** Put the mods in the same order as in the game, because the order decides how elements combine. The game does not log or show other programs the damage you deal, so this page calculates it. Status effects over time, warframe abilities, set bonuses and Rivens are not included; **Other damage bonus** and **Other multiplier** are there to add them by hand. If a mod has an effect on damage that Ducat does not understand, it is listed under **Not counted**.
+**Damage.** Put the mods in the same order as in the game, because the order decides how elements combine. The game does not log or show other programs the damage you deal, so this page calculates it. **Your builds** loads what is on the weapon in the game. For a Riven, choose **Riven** in a mod slot and enter the numbers from its card. Status damage is an average: it counts how often each effect comes up, with average crits, on the body. Warframe abilities and set bonuses are not included; **Other damage bonus** and **Other multiplier** are there to add them by hand. If a mod has an effect on damage that Ducat does not understand, it is listed under **Not counted**.
 
-**Keys.** Ctrl+1 to Ctrl+7 switch pages, Ctrl+F searches, Ctrl+S saves a copy of the log.
+**Keys.** Ctrl+1 to Ctrl+9 and Ctrl+0 switch pages, Ctrl+F searches, Ctrl+S saves a copy of the log.
 
 Files:
 
@@ -69,6 +81,7 @@ Files:
 |---|---|
 | Settings | `~/.config/ducat` |
 | Last inventory and mission history | `~/.local/share/ducat` |
+| Kept logs | `~/.local/share/ducat/logs` |
 | Downloaded item data and prices | `~/.cache/ducat` |
 
 ## Is it safe?
@@ -77,7 +90,7 @@ Digital Extremes does not approve third-party tools. Its position is that you us
 
 What it does:
 - opens the game's memory **read-only**, for a moment, after the log says a new inventory has arrived;
-- keeps item names, counts, ranks, experience, mastery rank, currencies and Foundry timers, and drops the rest of the data.
+- keeps item names, counts, ranks, experience, mastery rank, currencies, Foundry timers, the mods on your weapons and which daily and weekly missions are done, and drops the rest of the data.
 
 What it does not do:
 - write to the game, inject anything into it, or send it input;
@@ -92,19 +105,19 @@ It downloads public data from these addresses, and sends nothing about you:
 | `api.warframe.market` | names of tradable items |
 | `relics.run` | daily sale prices |
 | `origin.warframe.com`, `content.warframe.com` | mod descriptions, only when the Damage page is opened |
-| `api.warframe.com` | fissures and Baro Ki'Teer, only while the window is open |
+| `api.warframe.com` | fissures, Baro Ki'Teer and the checklist, while the window is open; also every five minutes in the background if you turn on notifications for fissures or Baro |
 
 ## How it works
 
-The game writes `EE.log` as it runs. Ducat watches the file for changes and picks out missions, relic rewards and the line that says an inventory was downloaded, with its size. It then starts a separate process that searches the game's memory for that document, checks it against the size from the log, and exits. If it is not there yet, it tries twice more and then waits for the next download.
+The game writes `EE.log` as it runs. Ducat watches the file for changes and picks out missions, relic rewards, lost connections and the line that says an inventory was downloaded, with its size. It then starts a separate process that searches the game's memory for that document, checks it against the size from the log, and exits. If it is not there yet, it tries twice more and then waits for the next download.
 
 Prices are the middle price of the last day's completed sales. Items that hardly sell are treated with caution: they do not show up as tips.
 
 | Folder | What is in it |
 |---|---|
-| `ducat/game` | the log, finding the game, reading the inventory |
+| `ducat/game` | the log, kept logs, finding the game, reading the inventory |
 | `ducat/data` | item data, prices, fissures, weapons and mods |
-| `ducat/core` | what you own and need, tips, mission history, damage |
+| `ducat/core` | what you own and need, tips, goals, the checklist, mission history, damage |
 | `ducat/ui` | the window; one file per page in `ducat/ui/pages` |
 | `ducat/controller.py` | holds the data and tells the pages what changed |
 
@@ -118,11 +131,12 @@ Run the tests with `python3 -m unittest discover -s tests -t .`
 
 ## Compatibility and testing
 
-Version 0.2.0 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages.
+Version 0.3.0 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages.
 
 - The log reader was tested on logs from real sessions.
-- The inventory reader was tested against stand-in processes. It has **not been confirmed with the game itself yet**.
+- The inventory reader was tested against stand-in processes. It has **not been confirmed with the game itself yet**. That includes what is built on it: tasks that tick themselves off and loading your builds.
 - The damage calculator follows the published formulas. It has **not been compared with hits in the game yet**.
+- Status damage uses the community's formulas. How armor affects Gas, Electricity and Blast effects is not documented; Ducat lets armor reduce them.
 - Steam as a Flatpak or Snap, other desktops and the Steam Deck have not been tested.
 
 ## Troubleshooting
