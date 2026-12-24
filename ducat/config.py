@@ -11,6 +11,14 @@ DEFAULTS = {
     "keep_in_tray": True,
     "keep_sets": 0,  # spare copies of each prime part to hold back from selling
     "window": {},  # size, dividers and page, as the window left them
+    "keep_logs": True,
+    "keep_logs_mb": 500,
+    "goals": {},  # items to build: {path: how many were owned when it was added}
+    "notify_foundry": False,
+    "notify_baro": False,
+    "notify_fissures": False,
+    "ticked": {},  # checklist entries ticked by hand: {name: when the tick expires}
+    "hidden_tasks": [],
     "builds": {},  # what was last entered in the damage calculator, by weapon
 }
 

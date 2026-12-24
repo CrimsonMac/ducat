@@ -1,9 +1,9 @@
 """What one hit does, worked out the way the game does it.
 
 The game does not log or export the damage you deal, so this calculates it from
-the weapon, its mods and the enemy. It covers direct hits. Status effects over
-time, warframe abilities and set bonuses are not modelled; `extra_damage` and
-`multiplier` take what those add.
+the weapon, its mods and the enemy: direct hits, and the status effects that
+keep dealing damage. Warframe abilities and set bonuses are not modelled;
+`extra_damage` and `multiplier` take what those add.
 """
 
 import math
@@ -19,6 +19,10 @@ COMBINED = {
     frozenset(("Heat", "Toxin")): "Gas", frozenset(("Cold", "Electricity")): "Magnetic",
     frozenset(("Cold", "Toxin")): "Viral", frozenset(("Electricity", "Toxin")): "Corrosive",
 }
+# Share of the modded base damage that each tick of a status effect deals.
+TICKS = {"Slash": 0.35, "Heat": 0.5, "Toxin": 0.5, "Electricity": 0.5, "Gas": 0.5}
+SECONDS = 6  # one tick each
+BLAST = 0.3  # dealt once
 TIERS = ("No crit", "Yellow crit", "Orange crit", "Red crit")
 
 
@@ -30,6 +34,7 @@ class Setup:
     crit_chance: float = 0.0
     crit_damage: float = 1.0
     projectiles: float = 1
+    status: float = 0.0  # chance for each projectile
     area: bool = False  # explosions have no weak point hits
     mods: list = field(default_factory=list)  # [[stat, amount, only sometimes]], in slot order
     all_bonuses: bool = True  # count the ones that apply only sometimes, at full stacks
@@ -49,6 +54,20 @@ class Hit:
 
 
 @dataclass
+class Effect:
+    """A status effect that deals damage."""
+
+    kind: str
+    per_shot: float  # how many a shot causes on average
+    tick: float
+    ticks: int
+
+    @property
+    def total(self):
+        return self.tick * self.ticks
+
+
+@dataclass
 class Result:
     types: dict  # {type: damage} before the enemy is taken into account
     crit_chance: float
@@ -60,6 +79,13 @@ class Result:
     shields: float
     armor: float
     lets_through: float
+    status_chance: float = 0.0  # for each projectile
+    effects: list = field(default_factory=list)
+
+    @property
+    def from_status(self):
+        """Damage over time that one shot causes on average."""
+        return sum(e.per_shot * e.total for e in self.effects)
 
     @property
     def shots_to_kill(self):
@@ -92,6 +118,30 @@ def combine(elements):
     return out
 
 
+def more_damage(setup):
+    """What the base damage is multiplied by."""
+    return max(0.0, 1 + total(setup, "damage") + total(setup, "per_status") * setup.statuses + setup.extra_damage)
+
+
+def status_effects(setup, types, status, projectiles, crit, through, weakness, faction):
+    """The effects one shot can cause, with armor, bonuses and average crits counted."""
+    whole = sum(types.values())
+    # Bonuses against a faction, and the likes of Roar, count for the hit and again for its status effect.
+    base = (sum(setup.damage.values()) * more_damage(setup) * crit * (faction * setup.multiplier) ** 2
+            * max(0.0, 1 + total(setup, "status_damage")) * (setup.combo if setup.heavy else 1))
+    ticks = max(1, math.floor(SECONDS * (1 + total(setup, "status_time")) + 1e-9))
+    effects = []
+    for kind, amount in types.items():
+        if kind not in TICKS and kind != "Blast":
+            continue
+        # Slash effects ignore armor and have no damage type for an enemy to resist.
+        tick = base * TICKS.get(kind, BLAST) * (1 if kind == "Slash" else through * weakness.get(kind, 1))
+        if kind in ("Heat", "Toxin", "Electricity", "Gas"):
+            tick *= max(0.0, 1 + total(setup, kind))
+        effects.append(Effect(kind, projectiles * status * amount / whole, tick, 1 if kind == "Blast" else ticks))
+    return sorted(effects, key=lambda e: -e.per_shot * e.total)
+
+
 def modded_types(setup):
     """{type: damage} with all mods, in the 1/32 steps the game rounds to."""
     base = sum(setup.damage.values())
@@ -110,8 +160,8 @@ def modded_types(setup):
             elements.append((kind, setup.damage.get(kind, 0) + base * total(setup, kind)))
     amounts.update(combine(elements))
     step = base / 32
-    more = 1 + total(setup, "damage") + total(setup, "per_status") * setup.statuses + setup.extra_damage
-    rounded = {kind: math.floor(amount / step + 0.5) * step * max(0.0, more) for kind, amount in amounts.items()}
+    more = more_damage(setup)
+    rounded = {kind: math.floor(amount / step + 0.5) * step * more for kind, amount in amounts.items()}
     return {kind: amount for kind, amount in rounded.items() if amount > 0}
 
 
@@ -127,7 +177,8 @@ def calculate(setup, enemy, level, steel_path=False):
                                   + total(setup, "crit_per_combo") * (setup.combo - 1))
     crit = setup.crit_damage * (1 + total(setup, "crit_damage"))
     projectiles = setup.projectiles * (1 + total(setup, "multishot"))
-    times = setup.multiplier * (1 + total(setup, "vs " + BANES.get(enemy.faction, "-")))
+    faction = 1 + total(setup, "vs " + BANES.get(enemy.faction, "-"))
+    times = setup.multiplier * faction
     if setup.heavy:
         times *= setup.combo
     plain = sum(amount * weakness.get(kind, 1) for kind, amount in types.items()) * through * times
@@ -144,4 +195,7 @@ def calculate(setup, enemy, level, steel_path=False):
         head = plain * spot * (1 + tier * (crit * (2 if enemy.crit_spot else 1) - 1))
         hits.append(Hit(name, odd, body, 0 if setup.area or enemy.weak_point <= 1 else head))
     average = sum(h.body * h.chance for h in hits) * projectiles
-    return Result(types, chance, crit, projectiles, hits, average, health, shields, armor, through)
+    status = max(0.0, setup.status * (1 + total(setup, "status_chance")
+                                      + total(setup, "status_per_combo") * (setup.combo - 1)))
+    effects = status_effects(setup, types, status, projectiles, 1 + chance * (crit - 1), through, weakness, faction)
+    return Result(types, chance, crit, projectiles, hits, average, health, shields, armor, through, status, effects)

@@ -18,6 +18,7 @@ MIN_SALES = 3
 MIN_PRICE = 5
 JUNK_PRICE = 8
 SOON = 5 * 60
+GOAL_BONUS = 60  # platinum a part for a goal counts for on top of its price
 
 
 def fair_price(prices, name, variant=""):
@@ -54,6 +55,7 @@ class RelicPlan:
     value: float  # platinum one run is worth on average
     wanted: list = field(default_factory=list)  # [(part, chance)] still needed
     rewards: list = field(default_factory=list)  # [(path, count, rarity, chance, price)]
+    for_goals: set = field(default_factory=set)  # parts of these that a goal needs
 
     @property
     def wanted_chance(self):
@@ -63,12 +65,15 @@ class RelicPlan:
     def score(self):
         prices = {path: price for path, _, _, _, price in self.rewards}
         # A part you need saves its price and the trade for it.
-        return self.value + sum(chance * (prices[path] + 10) for path, chance in self.wanted)
+        return self.value + sum(chance * (prices[path] + (GOAL_BONUS if path in self.for_goals else 10))
+                                for path, chance in self.wanted)
 
 
 def relic_plans(inventory, prices):
     plans = []
     catalog = inventory.catalog
+    goals = {part for goal in inventory.goals if not inventory.reached(goal)
+             for part, count, have, _ in inventory.to_build(goal) if have < count}
     for path, count in inventory.stacks.items():
         relic = catalog.relics.get(path)
         if not relic:
@@ -84,7 +89,7 @@ def relic_plans(inventory, prices):
         rewards.sort(key=lambda r: r[3])
         wanted.sort(key=lambda w: w[1])
         plans.append(RelicPlan(path, relic["n"], relic["era"], relic["q"], count, bool(relic["v"]),
-                               value, wanted, rewards))
+                               value, wanted, rewards, goals.intersection(p for p, _ in wanted)))
     plans.sort(key=lambda p: -p.score)
     return plans
 
@@ -183,8 +188,12 @@ def tips(inventory, prices, world, now=None):
             seen.add(plan.era)
             steel = " (Steel Path)" if fissure.steel_path else ""
             if plan.wanted:
-                part, chance = plan.wanted[0] if len(plan.wanted) == 1 else max(plan.wanted, key=lambda w: w[1])
-                why = f"{percent(plan.wanted_chance)} chance of a part you need, like {catalog.name(part)}."
+                for_goal = [w for w in plan.wanted if w[0] in plan.for_goals]
+                part, chance = max(for_goal or plan.wanted, key=lambda w: w[1])
+                if for_goal:
+                    why = f"{percent(chance)} chance of {catalog.name(part)}, for one of your goals."
+                else:
+                    why = f"{percent(plan.wanted_chance)} chance of a part you need, like {catalog.name(part)}."
             else:
                 why = f"Worth about {plan.value:.0f} platinum a run."
             out.append(Tip("relic", f"Open {plan.name} {plan.quality}", f"{why} You have {plan.count}.", "relics",

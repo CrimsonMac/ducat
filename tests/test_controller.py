@@ -12,6 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtWidgets import QApplication
 
 from ducat import controller as module
+from ducat.config import DEFAULTS
 from ducat.core import history
 from ducat.game import reader, watch
 
@@ -35,7 +36,7 @@ class ControllerTest(unittest.TestCase):
         self.data = Path(folder.name)
         self.log = self.data / "EE.log"
         self.log.write_text(HEADER + "\n")
-        self.config = {"read_inventory": True, "log_path": str(self.log), "keep_sets": 0}
+        self.config = {**DEFAULTS, "read_inventory": True, "log_path": str(self.log)}
         for target, name, value in ((module, "DATA_DIR", self.data), (history, "DATA_DIR", self.data),
                                     (watch, "SETTLE", 20), (reader, "DELAYS", (20, 40, 60)),
                                     (reader, "RECENT", 10 ** 10)):

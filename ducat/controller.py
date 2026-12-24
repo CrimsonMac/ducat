@@ -5,7 +5,6 @@ fetched only while the window shows.
 """
 
 import json
-import shutil
 import time
 from pathlib import Path
 
@@ -16,17 +15,20 @@ from .core.history import History
 from .core.inventory import Inventory, gained
 from .data import catalog, prices, world
 from .data.fetch import Offline
-from .game.log import GameStarted, Mission, Sync
+from .game.keeper import Keeper, kept_logs
+from .game.log import GameStarted, Mission, Sync, Trouble, read_log
 from .game.reader import InventoryReader
 from .game.watch import LogWatcher
 from .jobs import Jobs
+from .notify import Notifier
 from .paths import DATA_DIR, write_file
 from .text import ago
 
 WORLD_EVERY = 2 * 60 * 1000
+WORLD_HIDDEN = 5 * 60 * 1000  # only with notifications for fissures or Baro
 DATA_EVERY = 6 * 3600 * 1000
 RETRY = 60 * 1000
-SNAPSHOT_FORMAT = 1
+SNAPSHOT_FORMAT = 2
 
 
 class Controller(QObject):
@@ -48,6 +50,8 @@ class Controller(QObject):
         self.snapshot = self._load_snapshot()
         self.watcher = LogWatcher(self)
         self.watcher.events.connect(self._on_events)
+        self.keeper = Keeper(self.jobs, DATA_DIR / "logs", self.config["keep_logs_mb"] << 20, self)
+        self.watcher.raw.connect(self._on_raw)
         self.reader = InventoryReader(self)
         self.reader.newest = (self.snapshot or {}).get("synced", 0)
         self.reader.found.connect(self._accept)
@@ -56,6 +60,7 @@ class Controller(QObject):
         self._visible = False
         self._world_timer = self._timer(WORLD_EVERY, self.refresh_world)
         self._data_timer = self._timer(DATA_EVERY, self.refresh_data)
+        self.notifier = Notifier(self)
 
     def _timer(self, interval, call):
         timer = QTimer(self)
@@ -66,9 +71,12 @@ class Controller(QObject):
     def start(self):
         self.open_log()
         self.refresh_data()
+        if not self._visible:
+            self.follow_world()
 
     def stop(self):
         self.jobs.stop()
+        self.keeper.stop()
         self.history.close()
 
     # Data from the network
@@ -102,10 +110,20 @@ class Controller(QObject):
         if visible:
             if not self.log_path:
                 self.open_log()  # the game may have been installed or started since
+        self.follow_world()
+
+    @property
+    def window_open(self):
+        return self._visible
+
+    def follow_world(self):
+        """Fetch live missions while someone looks at them or wants to hear about them."""
+        if self._visible or self.notifier.wants_world:
             self.refresh_world()
-            self._world_timer.start()
+            self._world_timer.start(WORLD_EVERY if self._visible else WORLD_HIDDEN)
         else:
             self._world_timer.stop()
+        self.notifier.plan()
 
     # The log
 
@@ -119,10 +137,34 @@ class Controller(QObject):
         self.log_changed.emit()
         self.status_changed.emit()
 
+    def _on_raw(self, data, restarted):
+        if self.config["keep_logs"]:
+            self.keeper.feed(data, restarted)
+
+    def kept_logs(self):
+        """Logs of earlier sessions, newest first."""
+        return [kept for kept in kept_logs(self.keeper.folder) if kept.path != self.keeper.path]
+
+    def set_keep_logs(self, on):
+        self.config["keep_logs"] = on
+        if on:
+            self.open_log()  # the part from before this moment belongs in it too
+        else:
+            self.keeper.finish()
+
+    def set_keep_logs_size(self, megabytes):
+        self.config["keep_logs_mb"] = megabytes
+        self.keeper.limit = megabytes << 20
+
+    def set_notify(self, what, on):
+        self.config["notify_" + what] = on
+        self.follow_world()
+
     def _on_events(self, events):
-        missions = [e for e in events if isinstance(e, Mission)]
-        if missions and self.history.add(missions):
+        if any(isinstance(e, (Mission, Trouble, GameStarted)) for e in events):
+            self.history.record(events)
             self.missions_changed.emit()
+        self.history.touch(self.watcher.parser.epoch, self.watcher.parser.now)
         sync = None
         for event in events:
             if isinstance(event, Sync):
@@ -135,16 +177,17 @@ class Controller(QObject):
         if any(isinstance(e, GameStarted) for e in events):
             self.log_changed.emit()
 
-    def save_log_copy(self, folder=None, now=None):
-        """Copy the current log to the downloads folder. Returns the new file."""
+    def save_log_copy(self, folder=None, now=None, source=None):
+        """Copy a log, normally the current one, to the downloads folder. Returns the new file."""
         folder = Path(folder or QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation))
         folder.mkdir(parents=True, exist_ok=True)
-        stem = "EE-" + time.strftime("%Y-%m-%d_%H-%M-%S", time.localtime(now))
+        # A kept log is named after its session already.
+        stem = source.name.partition(".")[0] if source else time.strftime("EE-%Y-%m-%d_%H-%M-%S", time.localtime(now))
         target, n = folder / f"{stem}.log", 1
         while target.exists():
             n += 1
             target = folder / f"{stem}-{n}.log"
-        shutil.copyfile(self.log_path, target)
+        target.write_bytes(read_log(source or self.log_path))
         return target
 
     def import_logs(self, paths, then):
@@ -196,8 +239,31 @@ class Controller(QObject):
 
     def _rebuild(self):
         if self.catalog:
-            self.inventory = Inventory(self.snapshot, self.catalog, self.config["keep_sets"]) if self.snapshot else None
+            self.inventory = Inventory(self.snapshot, self.catalog, self.config["keep_sets"],
+                                       self.config["goals"]) if self.snapshot else None
             self.inventory_changed.emit()
+
+    @property
+    def goals_inventory(self):
+        """What goals are measured against: the inventory, or an empty one when it is not connected."""
+        return self.inventory or Inventory({}, self.catalog, 0, self.config["goals"])
+
+    def set_goal(self, path, on):
+        goals = dict(self.config["goals"])
+        if on:
+            goals.setdefault(path, self.goals_inventory.owned.get(path, 0))
+        else:
+            goals.pop(path, None)
+        self.config["goals"] = goals
+        self._rebuild()
+
+    def tick(self, key, ends):
+        """Tick a task off the checklist until it comes back; ends 0 takes the tick away."""
+        now = time.time()
+        ticked = {k: until for k, until in self.config["ticked"].items() if until > now and k != key}
+        if ends:
+            ticked[key] = ends
+        self.config["ticked"] = ticked
 
     def set_keep(self, copies):
         self.config["keep_sets"] = copies

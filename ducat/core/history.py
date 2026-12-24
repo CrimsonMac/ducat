@@ -1,18 +1,25 @@
-"""Missions played, kept in a small database."""
+"""Missions, sessions and connection trouble, kept in a small database."""
 
 import json
 import sqlite3
 
-from ..game.log import LogParser, LogTail, Mission
+from ..game.log import GameStarted, LogParser, Mission, Trouble, read_log
 from ..paths import DATA_DIR
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS missions (
     started INTEGER, node TEXT, name TEXT, kind TEXT, tier TEXT, steel INTEGER,
     ended INTEGER, result TEXT, rewards TEXT, deaths TEXT, gains TEXT DEFAULT '{}',
+    host TEXT, squad INTEGER,
     PRIMARY KEY (started, node)
-) WITHOUT ROWID
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS sessions (started INTEGER PRIMARY KEY, ended INTEGER);
+CREATE TABLE IF NOT EXISTS troubles (
+    time INTEGER, kind TEXT, who TEXT, node TEXT, mission TEXT,
+    PRIMARY KEY (time, kind, who)
+) WITHOUT ROWID;
 """
+ADDED = (("host", "TEXT"), ("squad", "INTEGER"))  # missing in databases of version 0.2 and older
 
 
 class History:
@@ -22,19 +29,47 @@ class History:
             path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
-        self.db.execute(SCHEMA)
+        self.db.executescript(SCHEMA)
+        known = {row["name"] for row in self.db.execute("PRAGMA table_info(missions)")}
+        for name, kind in ADDED:
+            if name not in known:
+                self.db.execute(f"ALTER TABLE missions ADD COLUMN {name} {kind}")
+
+    def _missions(self):
+        return self.db.execute("SELECT COUNT(*) FROM missions").fetchone()[0]
 
     def add(self, missions):
-        """Store missions; ones already known keep their entry. Returns how many are new."""
-        before = self.db.total_changes
+        """Store missions. One that is known already is replaced only by a longer record of it, which
+        happens with logs copied halfway. Returns how many are new."""
+        before = self._missions()
         with self.db:
             self.db.executemany(
-                "INSERT OR IGNORE INTO missions (started, node, name, kind, tier, steel, ended, result, rewards, deaths)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO missions (started, node, name, kind, tier, steel, ended, result, rewards, deaths, host, squad)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (started, node) DO UPDATE SET"
+                " ended = excluded.ended, result = excluded.result, rewards = excluded.rewards,"
+                " deaths = excluded.deaths, host = excluded.host, squad = excluded.squad"
+                " WHERE excluded.ended > ended OR (excluded.ended = ended AND host IS NULL)",
                 [(int(m.started), m.node, m.name, m.kind, m.tier, int(m.steel_path), int(m.ended), m.result,
-                  json.dumps(m.rewards), json.dumps([[d.source, d.level, d.damage] for d in m.deaths]))
+                  json.dumps(m.rewards), json.dumps([[d.source, d.level, d.damage] for d in m.deaths]),
+                  m.host, m.squad)
                  for m in missions])
-        return self.db.total_changes - before
+        return self._missions() - before
+
+    def record(self, events):
+        """Store everything worth keeping from the log. Returns how many missions are new."""
+        with self.db:
+            self.db.executemany("INSERT OR IGNORE INTO troubles VALUES (?,?,?,?,?)",
+                                [(int(e.time), e.kind, e.who, e.node, e.mission)
+                                 for e in events if isinstance(e, Trouble)])
+            self.db.executemany("INSERT OR IGNORE INTO sessions VALUES (?,?)",
+                                [(int(e.time), int(e.time)) for e in events if isinstance(e, GameStarted) and e.time])
+        return self.add([e for e in events if isinstance(e, Mission)])
+
+    def touch(self, started, now):
+        """The session that began then was still going now."""
+        if started:
+            with self.db:
+                self.db.execute("UPDATE sessions SET ended = MAX(ended, ?) WHERE started = ?", (int(now), int(started)))
 
     def set_gains(self, after, until, gains):
         """Credit what appeared between two inventories to the last mission between them."""
@@ -49,12 +84,13 @@ class History:
         return True
 
     def import_logs(self, paths):
-        """Add the missions in saved logs. Returns how many are new."""
+        """Add what saved logs contain. Returns how many missions are new."""
         added = 0
         for path in paths:
             parser = LogParser()
-            events = [e for line in LogTail(path).lines() for e in parser.feed(line)] + parser.close()
-            added += self.add([e for e in events if isinstance(e, Mission)])
+            events = [e for line in read_log(path).split(b"\n") for e in parser.feed(line)] + parser.close()
+            added += self.record(events)
+            self.touch(parser.epoch, parser.now)
         return added
 
     def close(self):
@@ -64,3 +100,9 @@ class History:
         rows = self.db.execute("SELECT * FROM missions ORDER BY started DESC LIMIT ?", (limit,)).fetchall()
         return [{**dict(r), "rewards": json.loads(r["rewards"]), "deaths": json.loads(r["deaths"]),
                  "gains": json.loads(r["gains"])} for r in rows]
+
+    def sessions(self):
+        return [dict(r) for r in self.db.execute("SELECT * FROM sessions ORDER BY started DESC")]
+
+    def troubles(self):
+        return [dict(r) for r in self.db.execute("SELECT * FROM troubles ORDER BY time")]

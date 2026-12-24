@@ -7,10 +7,11 @@ ARCANE_COPIES = (1, 3, 6, 10, 15, 21)  # copies that go into an arcane of each r
 
 
 class Inventory:
-    def __init__(self, snapshot, catalog, keep=0):
+    def __init__(self, snapshot, catalog, keep=0, goals=None):
         self.raw = snapshot
         self.catalog = catalog
         self.keep = keep
+        self.goals = goals or {}
         self.stacks = snapshot.get("stacks", {})
         self.upgrades = snapshot.get("upgrades", {})
         self.affinity = snapshot.get("affinity", {})
@@ -73,6 +74,27 @@ class Inventory:
                 parts.append((source, count, path))
         return parts
 
+    def reached(self, goal):
+        """A goal is reached with one more than there was when it was set."""
+        return self.owned.get(goal, 0) > self.goals.get(goal, 0) or goal in self.building
+
+    def to_build(self, result):
+        """[(what to get, how many, how many there are, is it a prime part)], or [] for things not built."""
+        blueprint = self.catalog.made_by.get(result)
+        if not blueprint:
+            return []
+        parts = self.parts_of(result) if result in self.catalog.sets else []
+        prime = {part for part, _, _ in parts}
+        built_from = {built: part for part, _, built in parts if built}
+        needs, counts = [], {blueprint: 1}
+        for path, count in self.catalog.recipes[blueprint]["in"]:
+            counts[path] = counts.get(path, 0) + count  # two of the same weapon are listed one by one
+        for path, count in counts.items():
+            part = built_from.get(path, path)
+            have = self.have(part, path if part != path else None) + self.owned.get(path, 0)
+            needs.append((part, count, have, part in prime))
+        return needs
+
     def have(self, part, built=None):
         return self.stacks.get(part, 0) + (self.stacks.get(built, 0) if built else 0)
 
@@ -96,6 +118,11 @@ class Inventory:
             item = self.catalog.items.get(result)
             if item and item.get("m") and result in self.catalog.made_by and self.state(result) == "missing":
                 want(result, 1)
+        for goal in self.goals:
+            # Items never owned are in there already.
+            if goal in self.catalog.sets and goal in self.catalog.made_by and not self.reached(goal) \
+                    and self.state(goal) != "missing":
+                want(goal, 1)
         return needed
 
     def missing(self, part):
