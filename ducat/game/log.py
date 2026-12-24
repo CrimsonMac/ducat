@@ -122,6 +122,10 @@ class LogParser:
             return self._during(now, text)
         return []
 
+    def close(self):
+        """What is left when a finished log ends in the middle of a mission."""
+        return self._finish("left") if self.active else []
+
     def _header(self, text, offset):
         found = STARTED.search(text)
         events = self._finish("left") if self.active else []
@@ -179,12 +183,14 @@ class LogTail:
         self.offset = 0
         self.inode = None
         self.rest = b""
+        self.restarted = False  # the last call began again at the top
 
     def lines(self):
         try:
             with open(self.path, "rb") as f:
                 info = os.fstat(f.fileno())
-                if info.st_ino != self.inode or info.st_size < self.offset:
+                self.restarted = info.st_ino != self.inode or info.st_size < self.offset
+                if self.restarted:
                     self.inode, self.offset, self.rest = info.st_ino, 0, b""
                 f.seek(self.offset)
                 data = f.read()
