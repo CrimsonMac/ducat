@@ -1,6 +1,6 @@
 # Ducat
 
-A lightweight Warframe companion for Linux. It reads your inventory from the running game and tells you what to do with it: which relics to open, what you can build, and what you can sell without losing something you still need.
+A lightweight Warframe companion for Linux. It reads your inventory from the running game and tells you what to do with it: which relics to open, what you can build, and what you can sell without losing something you still need. It also keeps a mission history, makes the game's log readable and calculates damage.
 
 There is no overlay, no account and no browser engine. It sits in the tray and wakes up when the game writes to its log.
 
@@ -20,7 +20,9 @@ There is no overlay, no account and no browser engine. It sits in the tray and w
 - **Collection.** Everything you own, searchable, with prices, trends and ducats. **Spare** shows only copies you can sell; parts still needed for something you have not mastered are held back.
 - **Relics.** Your relics ranked by the parts you still need and the platinum an average run brings.
 - **Mastery.** What is missing, ready to build, not at max rank or mastered. Select an item to see its parts, what you have, and which of your relics contain the rest.
-- **Missions.** A history of your missions with the time, result, relic rewards, what else you gained, and what downed you. The game erases its log at every launch; Ducat keeps this part.
+- **Missions.** A history of your missions with the time, result, relic rewards, what was new in your inventory afterwards, and what downed you. The game erases its log at every launch; Ducat keeps this part.
+- **Damage.** Pick a weapon, its mods and an enemy, and see what a hit does with and without a crit, to the body and to a weak point. It also says when a hit is too big for the game to display and shows up as a negative number.
+- **Log.** The game's log with the important lines in plain words, as it is being written or from a saved file. Search it, filter by topic, or show only warnings and errors. One button saves a copy to your downloads folder.
 - **Real prices.** Prices come from completed sales, not from asking prices, so one absurd listing does not change them.
 - **Light.** Nothing polls the game. Live missions are only fetched while the window is open.
 
@@ -47,13 +49,19 @@ Start Ducat and press **Connect inventory** on the Today page. Then start Warfra
 
 **When it updates.** The game downloads your inventory when you log in, when you go to or leave a relay, dojo or town, and sometimes after missions. Ducat follows within seconds. In between, it shows the last download, and the line at the bottom left says how old that is.
 
-**Spares.** A prime part counts as spare once you have more than you need for the items you have not mastered or built. **Settings → Extra copies of each prime part to keep** holds back more.
+**Spares.** A prime part counts as spare once you have more than you need for the items you have not mastered or built. **Settings → Spare copies of each prime part to keep** holds back more.
 
 **Closing the window** keeps Ducat in the tray, where it goes on recording missions. This can be turned off in Settings, which also has **Start when I log in**.
 
-**Older logs.** If you kept copies of EE.log, add their missions with `ducat --import-logs EE-1.log EE-2.log`.
+**Older logs.** If you kept copies of EE.log, add their missions with **File → Import missions from logs**, or with `ducat --import-logs EE-1.log EE-2.log`.
 
-**Keys.** Ctrl+1 to Ctrl+5 switch pages, Ctrl+F searches.
+**Saving the log.** **Save a copy** on the Log page, in the File menu or in the tray menu puts the current log in your downloads folder as `EE-2026-12-24_21-35-10.log`, with the date and time of saving.
+
+**Reading the log.** **Highlights** shows the lines Ducat can explain. Select one and press **Show the lines around it** to see what else happened at that moment.
+
+**Damage.** Put the mods in the same order as in the game, because the order decides how elements combine. The game does not log or show other programs the damage you deal, so this page calculates it. Status effects over time, warframe abilities, set bonuses and Rivens are not included; **Other damage bonus** and **Other multiplier** are there to add them by hand. If a mod has an effect on damage that Ducat does not understand, it is listed under **Not counted**.
+
+**Keys.** Ctrl+1 to Ctrl+7 switch pages, Ctrl+F searches, Ctrl+S saves a copy of the log.
 
 Files:
 
@@ -65,7 +73,7 @@ Files:
 
 ## Is it safe?
 
-Digital Extremes does not approve third-party tools. Its position is that you use them at your own risk, and reading the game's memory is the part most likely to matter. Ducat keeps that part small, but nobody can promise you there is no risk. That is why it asks first, and why prices, fissures and mission history work without it.
+Digital Extremes does not approve third-party tools. Its position is that you use them at your own risk, and reading the game's memory is the part most likely to matter. Ducat keeps that part small, but nobody can promise you there is no risk. That is why it asks first, and why everything that does not need your inventory works without it.
 
 What it does:
 - opens the game's memory **read-only**, for a moment, after the log says a new inventory has arrived;
@@ -80,9 +88,10 @@ It downloads public data from these addresses, and sends nothing about you:
 
 | Address | For |
 |---|---|
-| `raw.githubusercontent.com` | item, recipe and relic data |
+| `raw.githubusercontent.com` | item, recipe, relic and weapon data |
 | `api.warframe.market` | names of tradable items |
 | `relics.run` | daily sale prices |
+| `origin.warframe.com`, `content.warframe.com` | mod descriptions, only when the Damage page is opened |
 | `api.warframe.com` | fissures and Baro Ki'Teer, only while the window is open |
 
 ## How it works
@@ -94,29 +103,37 @@ Prices are the middle price of the last day's completed sales. Items that hardly
 | Folder | What is in it |
 |---|---|
 | `ducat/game` | the log, finding the game, reading the inventory |
-| `ducat/data` | item data, prices, fissures |
-| `ducat/core` | what you own and need, tips, mission history |
-| `ducat/ui` | the window |
+| `ducat/data` | item data, prices, fissures, weapons and mods |
+| `ducat/core` | what you own and need, tips, mission history, damage |
+| `ducat/ui` | the window; one file per page in `ducat/ui/pages` |
+| `ducat/controller.py` | holds the data and tells the pages what changed |
+
+**Adding a page.** Write a file in `ducat/ui/pages` with a class based on `Page`, draw an icon with the same name in `ducat/resources/icons`, and add the class to the list in `ducat/ui/pages/__init__.py`. The sidebar, menu and shortcut follow from that. `base.py` explains what a page can do.
+
+**Explaining another log line.** Add a `Rule` to the list in `ducat/game/logbook.py`.
+
+**Adding an enemy.** Add a line to `ENEMIES` in `ducat/core/enemies.py`.
 
 Run the tests with `python3 -m unittest discover -s tests -t .`
 
 ## Compatibility and testing
 
-Version 0.1.0 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages.
+Version 0.2.0 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages.
 
 - The log reader was tested on logs from real sessions.
 - The inventory reader was tested against stand-in processes. It has **not been confirmed with the game itself yet**.
+- The damage calculator follows the published formulas. It has **not been compared with hits in the game yet**.
 - Steam as a Flatpak or Snap, other desktops and the Steam Deck have not been tested.
 
 ## Troubleshooting
 
 **"Warframe's log was not found."** Start the game once. If it is installed somewhere unusual, choose the file in **Settings → Game log**. It is in the game's Proton folder, under `pfx/drive_c/users/steamuser/AppData/Local/Warframe/EE.log`.
 
-**"Could not find the inventory in the game yet."** The game had already discarded its copy. Go to a relay or your dojo and back.
+**"The inventory was not in the game's memory."** The game had already discarded its copy. Go to a relay or your dojo and back.
 
 **"This system does not allow reading the game's memory."** Most distributions only let a program read processes it started itself. Steam's container normally makes the game an exception. If you start Warframe outside Steam, or with the container turned off, it is not.
 
-**A new item has an odd name or no price.** Item data follows the game with some delay after an update. **Settings → Update item data now** checks again.
+**A new item has an odd name or no price.** Item data follows the game with some delay after an update. **Settings → Update item data** checks again.
 
 **No tray icon on GNOME.** GNOME needs the AppIndicator extension for tray icons. Without a tray, closing the window quits Ducat.
 

@@ -6,7 +6,8 @@ Nothing is bundled with Ducat. It uses the Python, Qt and PyQt6 installed on the
 |---|---|---|
 | Qt 6 | [GNU LGPL v3](https://www.gnu.org/licenses/lgpl-3.0.html) | <https://www.qt.io/> |
 | PyQt6 | [GNU GPL v3](https://www.gnu.org/licenses/gpl-3.0.html) | <https://www.riverbankcomputing.com/software/pyqt/> |
-| Item, recipe and relic data: warframe-public-export-plus | MIT | <https://github.com/calamity-inc/warframe-public-export-plus> |
+| Item, recipe, relic and weapon data: warframe-public-export-plus | MIT | <https://github.com/calamity-inc/warframe-public-export-plus> |
+| Mod descriptions: Warframe's public export | Digital Extremes | <https://www.warframe.com/> |
 | Tradable item names | warframe.market | <https://warframe.market/> |
 | Daily sale statistics, collected from warframe.market | relics.run | <https://relics.run/> |
 | Fissures and Baro Ki'Teer | Digital Extremes | <https://www.warframe.com/> |
