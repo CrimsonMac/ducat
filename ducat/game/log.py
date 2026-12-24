@@ -5,22 +5,30 @@ then; the header gives the wall-clock time those seconds count from.
 """
 
 import calendar
+import gzip
 import os
 import re
 import time
+import zlib
 from dataclasses import dataclass, field
+from pathlib import Path
 
 # Cheap filter: a log grows to 100,000 lines and only a few hundred matter.
 INTERESTING = re.compile(
     rb"\[UTC: |Logged in |OnInventoryResults, body size|Mission name:|Cached mission name="
     rb"|Set squad mission|Client loaded \{|OnStateStarted, mission type|gets reward /"
     rb"| was downed by |EndOfMatch\.lua: Mission |return to ship: initial sync"
-    rb"|connection to host timed out"
+    rb"|UpdateSquadConnection: connection to |JoinSquadSessionCallback|MatchingService::HostSquadSession"
+    rb"|InitializeSquadMigration|AddSquadMember: |RemoveSquadMember: "
 )
 LINE = re.compile(r"(\d+\.\d+) \w+ \[\w+\]: (.*)", re.S)
 STARTED = re.compile(r"\[UTC: \w+ (\w+ +\d+ [\d:]+ \d{4})\]")
 CACHED = re.compile(r"Cached mission name=(.*) \((\w*)\)\s*$")
 TIER = re.compile(r'"voidTier"\s*:\s*"(VoidT\d)"')
+JOINED = re.compile(r"host name=(.+?)\s*$")
+TIMED_OUT = re.compile(r"connection to (.+?) timed out")
+SQUAD = re.compile(r"squadCount=(\d+)")
+SELF = "*"  # stands for the player as host
 ICONS = re.compile("[\ue000-\uf8ff]")  # the game puts platform icons behind player names
 FISSURE = re.compile(r" - (Lith|Meso|Neo|Axi|Requiem|Omnia) Fissure$")
 TIERS = {"Lith": "VoidT1", "Meso": "VoidT2", "Neo": "VoidT3", "Axi": "VoidT4", "Requiem": "VoidT5", "Omnia": "VoidT6"}
@@ -50,6 +58,8 @@ class Mission:
     result: str = ""  # done, failed, left, disconnected
     rewards: list = field(default_factory=list)
     deaths: list = field(default_factory=list)
+    host: str = ""  # a name, SELF, or "" when the log does not say
+    squad: int = 0  # most players at once
 
     @property
     def seconds(self):
@@ -69,6 +79,17 @@ class GameStarted:
     time: float
 
 
+@dataclass
+class Trouble:
+    """The connection to someone in the squad broke, or the squad moved to another host."""
+
+    time: float
+    kind: str  # host, member, migration
+    who: str = ""
+    node: str = ""
+    mission: str = ""
+
+
 def item_path(path):
     """Store paths name the same item with an extra folder."""
     return path.strip().replace("/Lotus/StoreItems/", "/Lotus/", 1)
@@ -86,6 +107,8 @@ class LogParser:
         self.now = 0.0
         self.pending = None
         self.active = None
+        self.host = ""
+        self.squad = 0
 
     def feed(self, raw):
         """Events from one raw log line."""
@@ -116,6 +139,18 @@ class LogParser:
                 fissure = FISSURE.search(name)
                 tier = TIERS[fissure[1]] if fissure else ""
                 self.pending = Mission(FISSURE.sub("", name), found[2], tier, steel_path=bool(steel))
+        elif "JoinSquadSessionCallback" in text:
+            found = JOINED.search(text)
+            self.host = found[1] if found else ""
+        elif "HostSquadSession" in text:
+            self.host = SELF
+        elif "SquadMember: " in text:
+            self._count(text)
+        elif "InitializeSquadMigration" in text:
+            self.host = SELF if "new host: 1" in text else ""
+            return [self._trouble(now, "migration", self.host)]
+        elif "UpdateSquadConnection" in text:
+            return self._timed_out(now, text)
         elif "OnStateStarted, mission type" in text:
             return self._begin(now, text.rpartition("=")[2].strip())
         elif self.active:
@@ -132,8 +167,29 @@ class LogParser:
         if found:
             stamp = " ".join(found[1].split())
             self.epoch = calendar.timegm(time.strptime(stamp, "%b %d %H:%M:%S %Y")) - offset
-        self.pending = None
+        self.pending, self.host, self.squad = None, "", 0
         return events + [GameStarted(self.epoch)]
+
+    def _count(self, text):
+        found = SQUAD.search(text)
+        if found:
+            self.squad = int(found[1])
+            if self.active:
+                self.active.squad = max(self.active.squad, self.squad)
+
+    def _trouble(self, now, kind, who):
+        place = self.active or Mission("")
+        return Trouble(now, kind, who, place.node, place.name)
+
+    def _timed_out(self, now, text):
+        found = TIMED_OUT.search(text)
+        if not found:
+            return []
+        if found[1] != "host":
+            return [self._trouble(now, "member", found[1])]
+        if self.active and not self.active.result:
+            self.active.result, self.active.ended = "disconnected", now
+        return [self._trouble(now, "host", self.host)]
 
     def _begin(self, now, kind):
         if self.active:
@@ -146,6 +202,7 @@ class LogParser:
         if self.pending:
             self.active, self.pending = self.pending, None
             self.active.kind, self.active.started = kind, now
+            self.active.host, self.active.squad = self.host, max(1, self.squad)
         return events
 
     def _during(self, now, text):
@@ -161,9 +218,6 @@ class LogParser:
         elif "EndOfMatch.lua: Mission " in text:
             mission.result = "done" if "Succeeded" in text else "failed"
             mission.ended = now
-        elif "connection to host timed out" in text:
-            if not mission.result:
-                mission.result, mission.ended = "disconnected", now
         elif "return to ship" in text:
             return self._finish(mission.result or "left")
         return []
@@ -173,6 +227,20 @@ class LogParser:
         mission.result = mission.result or result
         mission.ended = mission.ended or self.now
         return [mission]
+
+
+def read_log(path):
+    """A whole log as bytes, also a compressed one that was cut off while being written."""
+    if Path(path).suffix != ".gz":
+        return Path(path).read_bytes()
+    parts = []
+    with gzip.open(path) as f:
+        try:
+            while part := f.read(1 << 20):
+                parts.append(part)
+        except (EOFError, gzip.BadGzipFile, zlib.error):
+            pass
+    return b"".join(parts)
 
 
 class LogTail:
@@ -186,6 +254,10 @@ class LogTail:
         self.restarted = False  # the last call began again at the top
 
     def lines(self):
+        return self.split(self.read())
+
+    def read(self):
+        """The raw bytes added since the last call."""
         try:
             with open(self.path, "rb") as f:
                 info = os.fstat(f.fileno())
@@ -195,7 +267,12 @@ class LogTail:
                 f.seek(self.offset)
                 data = f.read()
         except OSError:
-            return []
+            self.restarted = False
+            return b""
         self.offset += len(data)
+        return data
+
+    def split(self, data):
+        """Complete lines; the start of the next one is held back."""
         *lines, self.rest = (self.rest + data).split(b"\n")
         return lines

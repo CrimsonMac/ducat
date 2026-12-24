@@ -38,6 +38,17 @@ class LogbookTest(unittest.TestCase):
             "Tenno was downed by 1,250 damage from Heavy Gunner, level 95", "Your relic reward: Braton Prime Stock",
             "Mission completed", "Inventory downloaded (1.36 MB)"])
 
+    def test_connection_lines(self):
+        made = book([
+            "1.0 Net [Info]: JoinSquadSessionCallback. Session id=abc, host name=Friend\ue000",
+            "2.0 Sys [Info]: UpdateSquadConnection: connection to host timed out [20.0017]",
+            "3.0 Sys [Info]: UpdateSquadConnection: connection to Other timed out [203.0.113.9:4955, 20.0017]",
+            "4.0 Game [Info]: ClientImpl::InitializeSquadMigration(new host: 1, in gameplay:0)",
+            "5.0 Net [Info]: PrepareForHostMigration"])  # also logged when nothing is wrong
+        self.assertEqual(self.texts(made, only="told"), [
+            "Joined the squad of Friend", "Lost the connection to the host", "Lost the connection to Other",
+            "The squad is moving to another host: you"])
+
     def test_filters(self):
         made = book()
         self.assertEqual(self.texts(made, topic="Damage"),

@@ -141,6 +141,68 @@ def rank_of(entry):
         return 0
 
 
+def when(value):
+    """Seconds from the way the document writes a date, or 0."""
+    try:
+        return int(value["$date"]["$numberLong"]) // 1000
+    except (KeyError, TypeError, ValueError):
+        return 0
+
+
+def oid(value):
+    """An id, written as text or as {"$oid": text} (older: {"$id": text})."""
+    if isinstance(value, dict):
+        value = value.get("$oid") or value.get("$id")
+    return value if isinstance(value, str) else ""
+
+
+def finished_tasks(document):
+    """Which weekly and daily missions were done, by the marks the game keeps of them."""
+    def rewarded(key):
+        return [oid(e.get("SortieId")) for e in document.get(key) or () if isinstance(e, dict)]
+
+    kahl = [e for e in document.get("Affiliations") or () if e.get("Tag") == "KahlSyndicate"]
+    return {
+        "sortie": rewarded("LastSortieReward"), "archon": rewarded("LastLiteSortieReward"),
+        "periodic": {e["tag"]: when(e.get("date")) for e in document.get("PeriodicMissionCompletions") or ()
+                     if isinstance(e.get("tag"), str)},
+        "netracells": [document.get("EntratiVaultCountLastPeriod") or 0,
+                       when(document.get("EntratiVaultCountResetDate"))],
+        "kahl": [w.get("WeekCount") for e in kahl for w in e.get("WeeklyMissions") or () if w.get("CompletedMission")],
+    }
+
+
+def riven_of(entry):
+    """[[tag, value], ...] for the bonuses and for the drawbacks of an unveiled Riven, or None."""
+    try:
+        print_ = json.loads(entry.get("UpgradeFingerprint") or "{}")
+        if "buffs" not in print_:
+            return None
+        return [[[s["Tag"], s["Value"]] for s in print_.get(side) or ()] for side in ("buffs", "curses")]
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+
+def equipped_builds(document):
+    """[weapon, name of the configuration, [[mod, rank, riven], ...]] for every configuration with mods."""
+    mods = {oid(e.get("ItemId")): e for e in document.get("Upgrades") or ()}
+    builds = []
+    for section in ("LongGuns", "Pistols", "Melee"):
+        for weapon in document.get(section) or ():
+            for i, config in enumerate(weapon.get("Configs") or ()):
+                found = []
+                for slot in config.get("Upgrades") or ():
+                    slot = oid(slot)
+                    entry = mods.get(slot)
+                    if entry:
+                        found.append([entry.get("ItemType", ""), rank_of(entry), riven_of(entry)])
+                    elif slot.startswith("/"):
+                        found.append([slot, 0, None])  # never ranked up, so it has no id
+                if found and weapon.get("ItemType"):
+                    builds.append([weapon["ItemType"], config.get("Name") or "ABCDEF"[i % 6], found])
+    return builds
+
+
 def trim(document):
     """Only what Ducat uses: what is owned, and nothing about the account."""
     out = {"synced": synced_at(document), "equipment": {}, "stacks": {}, "upgrades": {}}
@@ -168,11 +230,9 @@ def trim(document):
     out["affinity"] = {e["ItemType"]: e.get("XP", 0) for e in document.get("XPInfo") or () if "ItemType" in e}
     out["building"] = []
     for entry in document.get("PendingRecipes") or ():
-        try:
-            done = int(entry["CompletionDate"]["$date"]["$numberLong"]) // 1000
-        except (KeyError, TypeError, ValueError):
-            done = 0
-        out["building"].append([entry.get("ItemType", ""), done])
+        out["building"].append([entry.get("ItemType", ""), when(entry.get("CompletionDate"))])
+    out["tasks"] = finished_tasks(document)
+    out["builds"] = equipped_builds(document)
     out["mastery_rank"] = document.get("PlayerLevel", 0)
     out["credits"] = document.get("RegularCredits", 0)
     out["platinum"] = document.get("PremiumCredits", 0)

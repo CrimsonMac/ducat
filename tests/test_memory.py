@@ -73,6 +73,32 @@ class MemoryTest(unittest.TestCase):
         for word in ("someone", "Nonce", "12345", "abc"):
             self.assertNotIn(word, text)
 
+    def test_builds_and_finished_tasks(self):
+        riven = {"compat": "/Lotus/Rifle", "lvl": 8, "buffs": [{"Tag": "WeaponCritChanceMod", "Value": 5}],
+                 "curses": [{"Tag": "WeaponZoomFovMod", "Value": 7}]}
+        ids = [f"{i:024x}" for i in (1, 2, 3, 4)]
+        found = memory.trim(json.loads(document(
+            1000, 3,
+            LongGuns=[{"ItemType": "/Lotus/Rifle", "ItemId": {"$oid": ids[3]}, "Configs": [
+                {"Upgrades": [ids[0], "", "/Lotus/Unranked", {"$id": ids[1]}, "gone"]}, {"Skins": []},
+                {"Name": "Eidolon", "Upgrades": [ids[2]]}]}],
+            Upgrades=[{"ItemType": "/Lotus/Mod", "UpgradeFingerprint": '{"lvl":5}', "ItemId": {"$oid": ids[0]}},
+                      {"ItemType": "/Lotus/Riven", "UpgradeFingerprint": json.dumps(riven), "ItemId": {"$oid": ids[1]}},
+                      {"ItemType": "/Lotus/Veiled", "UpgradeFingerprint": '{"challenge":{}}', "ItemId": {"$oid": ids[2]}}],
+            LastSortieReward=[{"SortieId": {"$oid": "s1"}}], EntratiVaultCountLastPeriod=4,
+            EntratiVaultCountResetDate={"$date": {"$numberLong": "2000"}},
+            PeriodicMissionCompletions=[{"tag": "GetClem", "date": {"$date": {"$numberLong": "5000"}}}, {}],
+            Affiliations=[{"Tag": "KahlSyndicate", "WeeklyMissions": [
+                {"WeekCount": 9, "CompletedMission": True}, {"WeekCount": 10, "CompletedMission": False}]}])))
+        self.assertEqual(found["builds"], [
+            ["/Lotus/Rifle", "A", [["/Lotus/Mod", 5, None], ["/Lotus/Unranked", 0, None],
+                                   ["/Lotus/Riven", 8, [[["WeaponCritChanceMod", 5]], [["WeaponZoomFovMod", 7]]]]]],
+            ["/Lotus/Rifle", "Eidolon", [["/Lotus/Veiled", 0, None]]]])
+        self.assertEqual(found["tasks"], {"sortie": ["s1"], "archon": [], "periodic": {"GetClem": 5},
+                                          "netracells": [4, 2], "kahl": [9]})
+        for item in ids:
+            self.assertNotIn(item, json.dumps(found))
+
     def test_closed_game(self):
         with self.assertRaises(memory.ReadError):
             memory.read_inventory(2 ** 22 + 1)
