@@ -147,8 +147,9 @@ class ArsenalTest(unittest.TestCase):
         mods = read_mods([card("/Mods/Damage", "SERRATION", "+165% Damage", "Cull: +50% Damage when bored"),
                           card("/Mods/Beginner/Damage", "SERRATION", "+100% Damage"),
                           card("/Mods/Expert/Damage", "Primed Shot", "+200% Damage"),
+                          card("/Mods/Expert/Crit", "GALVANIZED STEEL", "+110% Critical Chance"),
                           card("/Mods/Reload", "Fast Hands", "+30% Reload Speed")])
-        self.assertEqual(set(mods), {"/Mods/Damage", "/Mods/Expert/Damage"})
+        self.assertEqual(set(mods), {"/Mods/Damage", "/Mods/Expert/Damage", "/Mods/Expert/Crit"})
         self.assertEqual(mods["/Mods/Damage"]["top"], 1)
         self.assertEqual(mods["/Mods/Damage"]["no"], ["Cull: +50% Damage when bored"])
 

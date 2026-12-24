@@ -8,6 +8,7 @@ from Warframe's own public export, which spells them out the way the cards do
 import json
 import lzma
 import re
+from collections import Counter
 
 from ..paths import CACHE_DIR, write_file
 from .catalog import DAY, EXPORT, tidy
@@ -15,7 +16,7 @@ from .fetch import Offline, cached, download
 
 INDEX = "https://origin.warframe.com/PublicExport/index_en.txt.lzma"
 MANIFEST = "https://content.warframe.com/PublicExport/Manifest/"
-FORMAT = 2
+FORMAT = 3
 
 TYPES = {
     "DT_IMPACT": "Impact", "DT_PUNCTURE": "Puncture", "DT_SLASH": "Slash", "DT_FIRE": "Heat", "DT_FREEZE": "Cold",
@@ -26,6 +27,7 @@ TYPES = {
 SLOTS = {"LongGuns": "Primary", "Pistols": "Secondary", "Melee": "Melee"}
 # Weaker copies with the same name as the real mod, and versions for PvP only.
 COPIES = re.compile(r"/(Beginner|Intermediate|PvPMods|Expert)/")
+UPGRADED = ("Primed", "Amalgam", "Galvanized")  # kept in the same folders, but mods of their own
 STATS = {"Damage": "damage", "Melee Damage": "damage", "Critical Chance": "crit_chance",
          "Critical Damage": "crit_damage", "Multishot": "multishot", "Weak Point Damage": "weak_point",
          "Critical Chance stacks with Combo Multiplier": "crit_per_combo", "Tau Damage": "Tau",
@@ -72,7 +74,7 @@ def read_mods(upgrades):
         if r.get("type") not in ("PRIMARY", "SECONDARY", "MELEE") or not r.get("levelStats"):
             continue
         path, name = r["uniqueName"], r["name"]
-        if (COPIES.search(path) and "Primed" not in name and "Amalgam" not in name):
+        if COPIES.search(path) and not any(word in tidy(name) for word in UPGRADED):
             continue
         lines = r["levelStats"][-1]["stats"]
         effects = [e for e in map(read_effect, lines) if e]
@@ -80,6 +82,11 @@ def read_mods(upgrades):
             ignored = [plain(line) for line in lines if not read_effect(line) and ABOUT_HITS.search(line)]
             mods[path] = {"n": tidy(name), "slot": r["type"].title(), "for": r.get("compatName") or "",
                           "top": len(r["levelStats"]) - 1, "fx": effects, "no": ignored}
+    # Some names are used twice. The rank tells those mods apart.
+    names = Counter((m["n"], m["slot"]) for m in mods.values())
+    for m in mods.values():
+        if names[m["n"], m["slot"]] > 1:
+            m["n"] += f" (up to rank {m['top']})"
     return mods
 
 
