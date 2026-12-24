@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Ducat
+GenericName=Warframe companion
+Comment=See which Warframe relics to open, what to build and what to sell
+Exec=@EXEC@
+Icon=io.github.crimsonmac.Ducat
+Terminal=false
+Categories=Game;
+Keywords=warframe;relic;prime;platinum;market;fissure;mastery;
+StartupNotify=true
+SingleMainWindow=true
