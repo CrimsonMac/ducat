@@ -50,12 +50,12 @@ def part(damage, projectiles, area, status, crit, crit_damage, rule, beam=False,
 
 
 def gun_timing(weapon, extra):
-    trigger = weapon.get("trigger", "")
+    trigger, magazine = weapon.get("trigger", ""), extra.get("magazine", weapon.get("mag", 0))
     burst = extra.get("burst") or weapon.get("burst") or ()
     return Timing(
-        weapon["rate"], extra.get("magazine", weapon.get("mag", 0)), extra.get("reload", weapon.get("reload", 0)),
+        weapon["rate"], magazine, extra.get("reload", weapon.get("reload", 0)),
         extra.get("ammo", 1), extra.get("charge", 0), tuple(burst) if trigger == "BURST" else (), trigger == "SEMI",
-        bool(extra.get("bow")), extra.get("waits", True), extra.get("ramp", 1))
+        bool(extra.get("bow")), extra.get("waits", magazine != 1), extra.get("ramp", 1))
 
 
 def exported(weapon, armory):
@@ -155,7 +155,8 @@ def modes_of(weapon, armory, stance=""):
     if not incarnon or not incarnon.get("normal"):
         return exported(weapon, armory)
     extra, rows = armory.gun(weapon["n"]), armory.rules(weapon["n"])
-    return (from_attacks(incarnon["normal"], weapon, extra, rows, None)
+    normal = sorted(incarnon["normal"], key=lambda a: a["name"] == "Uncharged Shot")  # nobody shoots a bow like that
+    return (from_attacks(normal, weapon, extra, rows, None)
             + from_attacks(incarnon["form"]["attacks"], weapon, extra, rows, incarnon["form"]))
 
 

@@ -9,7 +9,7 @@ from ducat.core.enemies import ENEMIES, FACTIONS, Enemy, Toughness, armor_lets_t
 from ducat.core.kill import shots, simulate
 from ducat.core.modes import modes_of, perk_bonuses, stances_for
 from ducat.data.armory import Armory
-from ducat.data.arsenal import Arsenal, effects_at, read_arcanes, read_effects, read_mods, unpack
+from ducat.data.arsenal import Arsenal, effects_at, read_arcanes, read_attacks, read_effects, read_mods, unpack
 from ducat.data.cards import EFFECTS, LEFT_OUT, NEEDS, set_bonuses
 
 DUMMY = Enemy("Dummy", "None", 1, 1000)
@@ -519,6 +519,18 @@ class ArsenalTest(unittest.TestCase):
         pair = [{"set": "Sacrifice", "fx": [["crit_chance", 2.2, False]]}, {"set": "Sacrifice", "fx": [["damage", 1.1, False]]}]
         self.assertEqual([round(x[1], 3) for x in set_bonuses(pair)], [0.55, 0.275])
         self.assertEqual(set_bonuses(pair[:1]), [])
+
+    def test_damage_on_the_card(self):
+        def attacks(impact, tags=()):
+            return read_attacks({"productCategory": "LongGuns", "totalDamage": 1000, "multishot": 1, "procChance": 0.2,
+                                 "damagePerShot": [100, 850, 50, 0], "compatibilityTags": tags,
+                                 "behaviours": [{"impact": impact}]}, {})
+
+        full = {"Impact": 100, "Puncture": 850, "Slash": 50}
+        half = {"DT_IMPACT": 50, "DT_PUNCTURE": 425, "DT_SLASH": 25}
+        self.assertEqual(attacks(half, ["AOE"]), [["Attack", full, 1, False, 0.2]])
+        self.assertEqual(attacks({}, ["AOE"]), [["Attack", full, 1, True, 0.2]])
+        self.assertEqual(attacks({"DT_IMPACT": 300})[0][1], {"Impact": 300})
 
     def test_index_with_size_and_end_marker(self):
         text = b"ExportUpgrades_en.json!00_x\r\n" * 30

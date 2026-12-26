@@ -20,7 +20,7 @@ from .fetch import Offline, cached, download
 INDEX = "https://origin.warframe.com/PublicExport/index_en.txt.lzma"
 MANIFEST = "https://content.warframe.com/PublicExport/Manifest/"
 PARTS = ("ExportUpgrades", "ExportRelicArcane")
-FORMAT = 5
+FORMAT = 6
 
 TYPES = {
     "DT_IMPACT": "Impact", "DT_PUNCTURE": "Puncture", "DT_SLASH": "Slash", "DT_FIRE": "Heat", "DT_FREEZE": "Cold",
@@ -28,6 +28,9 @@ TYPES = {
     "DT_GAS": "Gas", "DT_MAGNETIC": "Magnetic", "DT_VIRAL": "Viral", "DT_CORROSIVE": "Corrosive",
     "DT_RADIANT": "Void", "DT_SENTIENT": "Tau",
 }
+# The order of the types on a weapon's card
+CARD = ("DT_IMPACT", "DT_PUNCTURE", "DT_SLASH", "DT_FIRE", "DT_FREEZE", "DT_ELECTRICITY", "DT_POISON", "DT_EXPLOSION",
+        "DT_RADIATION", "DT_GAS", "DT_MAGNETIC", "DT_VIRAL", "DT_CORROSIVE", "DT_RADIANT", "DT_SENTIENT")
 SLOTS = {"LongGuns": "Primary", "Pistols": "Secondary", "Melee": "Melee"}
 # Weaker copies with the same name as the real mod, and versions for PvP only.
 COPIES = re.compile(r"/(Beginner|Intermediate|PvPMods|Expert)/")
@@ -196,6 +199,19 @@ def read_rivens(upgrades):
             if path.endswith(f"/{start}RandomModRare") and r.get("upgradeEntries")}
 
 
+def on_card(weapon, mode):
+    """The damage on the weapon's card where the mode has none, or only that of a half charged shot."""
+    shot = mode.get("chargedProjectile") or mode.get("projectile") or {}
+    attack = (shot.get("attack") if shot else mode.get("impact")) or {}
+    listed = sum(value for kind, value in attack.items() if kind in TYPES)
+    whole = weapon.get("totalDamage", 0)
+    if weapon["productCategory"] == "Melee" or shot.get("explosiveAttack") or not whole:
+        return None
+    if listed and abs(listed * 2 / whole - 1) > 0.01:
+        return None
+    return dict(zip(CARD, weapon["damagePerShot"]))
+
+
 def read_attacks(weapon, text):
     """[name, {type: damage}, projectiles, hits an area, status chance of a projectile]"""
     attacks, card = [], weapon.get("procChance", 0)
@@ -212,6 +228,13 @@ def read_attacks(weapon, text):
         if i:
             label = f"Mode {i + 1}, {label.lower()}" if label != "Attack" else f"Mode {i + 1}"
         count = mode.get("fireIterations", 1) or 1
+        if not i:
+            count = max(count, weapon.get("multishot", 1))
+            whole = on_card(weapon, mode)
+            if whole:
+                nothing = not any(kind in TYPES for kind in mode.get("impact") or ())
+                add(label, whole, count, nothing and "AOE" in weapon.get("compatibilityTags", ()))
+                continue
         shot = mode.get("chargedProjectile") or mode.get("projectile")
         if shot:
             # The hit listed beside a projectile is a leftover the game does not use.
