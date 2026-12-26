@@ -96,13 +96,13 @@ jobs:
           Start-Process "$env:LOCALAPPDATA\Programs\Ducat\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
           Start-Sleep 3
           if (Test-Path $program) { throw "it is still installed" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: |
             dist/Ducat-*-setup.exe
             dist/Ducat-*-windows.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: window
