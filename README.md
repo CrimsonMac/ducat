@@ -80,7 +80,7 @@ Start Ducat and press **Connect inventory** on the Today page. Then start Warfra
 
 **Goals.** The chances for missions are for one reward and count every relic that can hold a missing part. Relics from bounties are not included. If you already own the item, the goal is one more of it.
 
-**Baro.** "Why buy it" puts gear you need for mastery first, then mods you do not have, then things that sell on for at least 12 platinum per 100 ducats and find buyers. Whether you own a cosmetic is known after the game's next inventory download. The list of his earlier visits is updated while he is here.
+**Baro.** "Why buy it" puts gear you need for mastery first, then mods you do not have, then things that sell on for at least 12 platinum per 100 ducats and find buyers. Whether you own a cosmetic is known after the game's next inventory download. The list of his earlier visits is updated from time to time; what he sells now always comes from the game itself.
 
 **Connection.** "Host lost" means the host stopped answering for 20 seconds. "Host changes" also counts hosts who simply left. Sessions show up from the first log Ducat has read; import older logs to add theirs.
 
