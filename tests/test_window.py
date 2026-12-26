@@ -18,6 +18,7 @@ from ducat import controller as controller_module
 from ducat.app import Tray
 from ducat.config import Config
 from ducat.core import history
+from ducat.data.armory import Armory
 from ducat.data.arsenal import Arsenal
 from ducat.data.baro import History
 from ducat.data.fetch import Offline
@@ -42,7 +43,8 @@ ARSENAL = Arsenal({
     "rivens": {"Rifle": {"WeaponCritChanceMod": 0.016666}},
     "weapons": {
         "braton": {"n": "Braton Prime", "slot": "Primary", "fits": ["PRIMARY", "Rifle"], "cc": 0.12, "cd": 2,
-                   "at": [["Auto", {"Slash": 32}, 1, False, 0.26]], "om": 1.2, "rate": 10, "trigger": "AUTO"},
+                   "at": [["Auto", {"Slash": 32}, 1, False, 0.26]], "om": 1.2, "rate": 10, "trigger": "AUTO", "mag": 50,
+                   "reload": 2},
         "skana": {"n": "Skana", "slot": "Melee", "fits": ["Melee"], "cc": 0.05, "cd": 1.5,
                   "at": [["Normal attack", {"Slash": 120}, 1, False, 0.16], ["Heavy attack", {"Slash": 600}, 1, False, 0.16]], "om": 1, "rate": 1, "trigger": ""}},
     "mods": {"serration": {**MOD, "n": "Serration", "fx": [["damage", 1.65, False]]},
@@ -158,12 +160,17 @@ class WindowTest(unittest.TestCase):
         page = self.window.pages["damage"]
         self.window.show_page("damage")
         self.spin(lambda: page.arsenal)
-        plain = page.table.item(0, 1).text()
+        self.spin(lambda: page.rows[0].body)
+        self.assertEqual(page.headline.text(), "Does not kill a level 100 Heavy Gunner within 2 minutes.")
+        page.level.setValue(20)
+        self.spin(lambda: page.rows[0].body)
+        self.assertRegex(page.headline.text(), r"Kills a level 20 Heavy Gunner in [\d.]+ s on weak points, in [\d.]+ s on the body.")
+        plain = page.table.item(0, 4).text()
         page.mods[0][0].setCurrentIndex(page.mods[0][0].findText("Serration"))
-        self.assertNotEqual(page.table.item(0, 1).text(), plain)
-        full = page.table.item(0, 1).text()
+        self.assertNotEqual(page.table.item(0, 4).text(), plain)
+        full = page.table.item(0, 4).text()
         page.mods[0][1].setValue(0)
-        self.assertNotEqual(page.table.item(0, 1).text(), full)
+        self.assertNotEqual(page.table.item(0, 4).text(), full)
         page.weapon.setCurrentIndex(page.weapon.findText("Skana"))
         self.assertIsNone(page.mods[0][0].currentData())
         page.weapon.setCurrentIndex(page.weapon.findText("Braton Prime"))
@@ -171,7 +178,7 @@ class WindowTest(unittest.TestCase):
         # Clearing the text takes the mod out again.
         page.mods[0][0].setEditText("")
         page.mods[0][0].lineEdit().editingFinished.emit()
-        self.assertEqual(page.table.item(0, 1).text(), plain)
+        self.assertEqual(page.table.item(0, 4).text(), plain)
         self.window.show_page("today")
         self.assertIn("braton", Config(self.folder / "config.json")["builds"])
         self.assertEqual(self.errors, [])
@@ -284,6 +291,39 @@ class WindowTest(unittest.TestCase):
         self.assertFalse(page.equipped.isVisible())
         page.weapon.setCurrentIndex(page.weapon.findText("Braton Prime"))
         self.assertEqual(page.rivens[2], [[stat, share]])
+        self.assertEqual(self.errors, [])
+
+    def test_evolutions_and_stances(self):
+        perk = {"n": "Killing Blow", "text": "More damage", "fx": [["base_damage", 50, False, "both"]]}
+        form = {"attacks": [{"name": "Incarnon Form", "damage": {"Heat": 90}, "crit": 0.2, "crit_damage": 2, "status": 0.1,
+                             "rate": 5, "trigger": "Auto"}], "charges": 50}
+        normal = [{"name": "Normal Attack", "damage": {"Slash": 32}, "crit": 0.1, "crit_damage": 2, "rate": 10}]
+        first = {"n": "Incarnon Form", "text": "", "fx": []}
+        known = Armory({"incarnon": {"bratonprime": {"normal": normal, "form": form, "tiers": [[first], [perk, perk], [perk], [perk]]},
+                                     "skana": {"form": {}, "tiers": [[first], [perk]]}}})
+        with mock.patch.multiple(ARSENAL, armory=known, stances={"/s": ["Crimson Dervish", "Swords"]}):
+            self.give_data({**SNAPSHOT, "builds": [["skana", "A", [["/s", 3, None], ["/Lotus/MeleeTrees/S", 3, None]]]],
+                            "evolutions": {"braton": ["010", True]}})
+            self.window.show_page("damage")
+            page = self.window.pages["damage"]
+            self.spin(lambda: page.arsenal)
+            page.weapon.setCurrentIndex(page.weapon.findText("Braton Prime"))
+            self.assertEqual([box.currentIndex() for box in page.perks], [1, 2, 1, 0, -1])  # as chosen in the game
+            self.assertEqual([page.table.item(i, 0).text() for i in range(2)], ["Normal fire", "Incarnon form"])
+            before = page.table.item(1, 4).text()
+            page.table.setCurrentCell(1, 0)
+            self.assertEqual(page.attack, 1)
+            page.perks[3].setCurrentIndex(1)
+            self.assertNotEqual(page.table.item(1, 4).text(), before)
+            self.assertEqual(page.steps.topLevelItem(0).child(1).text(0), "Killing Blow: +50 base damage")
+            page.weapon.setCurrentIndex(page.weapon.findText("Skana"))
+            self.assertFalse(page.stance.isHidden() or page.transformed.isHidden())
+            self.assertIn("Heavy attack", [page.table.item(i, 0).text() for i in range(page.table.rowCount())])
+            page.weapon.setCurrentIndex(page.weapon.findText("Braton Prime"))
+            self.assertEqual((page.perks[3].currentIndex(), page.attack), (1, 1))
+            for i in range(page.tabs.count()):
+                page.tabs.setCurrentIndex(i)
+                app.processEvents()
         self.assertEqual(self.errors, [])
 
     def test_weapons_with_mods_only(self):

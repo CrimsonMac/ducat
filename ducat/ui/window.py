@@ -184,7 +184,7 @@ class Window(QMainWindow):
     def _dividers(self):
         for key, page in self.pages.items():
             for i, splitter in enumerate(page.findChildren(QSplitter)):
-                yield f"{key} {i}", splitter
+                yield f"{key} {splitter.objectName() or i}", splitter
 
     def _restore(self):
         saved = self.controller.config["window"]

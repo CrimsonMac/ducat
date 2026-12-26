@@ -103,6 +103,13 @@ class MemoryTest(unittest.TestCase):
         for item in ids:
             self.assertNotIn(item, json.dumps(found))
 
+    def test_evolutions(self):
+        found = memory.trim(json.loads(document(
+            1000, 3, LongGuns=[{"ItemType": "/a", "SkillTree": "012", "Features": 513}, {"ItemType": "/a", "SkillTree": "0"},
+                               {"ItemType": "/b", "SkillTree": "01"}, {"ItemType": "/c", "SkillTree": ""}],
+            Melee=[{"ItemType": "/d", "SkillTree": "x"}])))
+        self.assertEqual(found["evolutions"], {"/a": ["012", True], "/b": ["01", False]})
+
     def test_closed_game(self):
         with self.assertRaises(memory.ReadError):
             memory.read_inventory(2 ** 22 + 1)

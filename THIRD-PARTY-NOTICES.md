@@ -13,6 +13,7 @@ On Linux nothing is bundled with Ducat: it uses the Python, Qt and PyQt6 install
 | Tradable item names | warframe.market | <https://warframe.market/> |
 | Daily sale statistics, collected from warframe.market | relics.run | <https://relics.run/> |
 | Baro Ki'Teer's earlier visits, on the [`data` branch](https://github.com/CrimsonMac/ducat/tree/data) | [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/), from the WARFRAME Wiki, with newer visits added | <https://wiki.warframe.com/w/Module:Baro/data> |
+| Charge times, stances, Incarnon forms and evolutions, on the [`data` branch](https://github.com/CrimsonMac/ducat/tree/data) | [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/), from the WARFRAME Wiki and its contributors | <https://wiki.warframe.com/> |
 | Fissures and Baro Ki'Teer | Digital Extremes | <https://www.warframe.com/> |
 
 Warframe, its item names and its game data belong to Digital Extremes Ltd. Ducat is a fan project. It is not affiliated with or endorsed by Digital Extremes or any of the services above.

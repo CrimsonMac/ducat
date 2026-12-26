@@ -2,7 +2,8 @@
 
 Weapons come from the same export as the rest of the item data. Mod effects come
 from Warframe's own public export, which spells them out the way the cards do
-("+165% Damage"). Loaded only when the calculator is opened.
+("+165% Damage"). What neither has, like charge times, stances and Incarnon
+evolutions, comes from armory.py. Loaded only when the calculator is opened.
 """
 
 import json
@@ -11,13 +12,15 @@ import re
 from collections import Counter
 
 from ..paths import CACHE_DIR, write_file
+from . import armory
+from .cards import EFFECTS, LEFT_OUT, NEEDS
 from .catalog import DAY, EXPORT, tidy
 from .fetch import Offline, cached, download
 
 INDEX = "https://origin.warframe.com/PublicExport/index_en.txt.lzma"
 MANIFEST = "https://content.warframe.com/PublicExport/Manifest/"
 PARTS = ("ExportUpgrades", "ExportRelicArcane")
-FORMAT = 4
+FORMAT = 5
 
 TYPES = {
     "DT_IMPACT": "Impact", "DT_PUNCTURE": "Puncture", "DT_SLASH": "Slash", "DT_FIRE": "Heat", "DT_FREEZE": "Cold",
@@ -38,14 +41,17 @@ STATS = {"Damage": "damage", "Melee Damage": "damage", "Critical Chance": "crit_
          "Status Duration": "status_time", "Status Chance per Combo Multiplier": "status_per_combo",
          "Direct Damage per Status Type affecting the target": "per_status",
          "Melee Damage per Status Type affecting the target": "per_status",
+         "Reload Speed": "reload_speed", "Magazine Capacity": "magazine", "Ammo Efficiency": "ammo_efficiency",
+         "Heavy Attack Wind Up Speed": "wind_up",
          **{kind: kind for kind in TYPES.values()}, **{kind + " Damage": kind for kind in TYPES.values()}}
-EFFECT = re.compile(r"(?:Gain )?([+-]?[\d.]+)% (.+?)(?: \(x[\d.]+ for [\w ]+\))?$")
+EFFECT = re.compile(r"(?:Gain )?([+-]?[\d.]+)% (.+?)(?: \(x2 for (Heavy Attacks|Bows)\))?$")
+TWICE = {"Heavy Attacks": "crit_chance_heavy", "Bows": "fire_rate_bow"}  # counted once more under this name
 WHEN = re.compile(r"(?:On|While|During|After) [^:]*:\s*")
 TIMED = re.compile(r"(?: on Melee strikes)?(?: when Aiming)? for [\d.]+s\b.*$")
 STACKS = re.compile(r"\.? Stacks? up to ([\d.]+)(x|%)")
 CLAUSES = re.compile(r"\. | and (?=[+-]?[\d.]+%)")
 FACTION = re.compile(r"x([\d.]+) Damage to (?:the )?(\w+)$")
-ONE_SHOT = "Multishot cannot be modified"
+ONE_SHOT, FIXED_RATE = "Multishot cannot be modified", "Fire Rate cannot be modified"
 ABOUT_HITS = re.compile(r"Damage|Critical|Multishot|Status Chance|Status Duration|Headshot", re.I)
 RIVENS = {"LotusRifle": "Rifle", "LotusShotgun": "Shotgun", "LotusPistol": "Pistol", "PlayerMeleeWeapon": "Melee"}
 # Weapon arcanes say what they fit only in their names.
@@ -96,12 +102,13 @@ def read_clause(text, stacks, sometimes):
     amount = float(found[1]) / 100
     if stacks:  # either how many times, or how much together
         amount = float(stacks[1]) / 100 if stacks[2] == "%" else amount * float(stacks[1])
+    if found[3]:
+        stats.append(TWICE[found[3]])
     return [[stat, amount, bool(sometimes or stacks or lasting != text)] for stat in stats]
 
 
-def read_card(name, slot, fits, levels):
-    """One mod or arcane at its highest rank."""
-    lines = levels[-1]["stats"]
+def read_rank(level):
+    lines = level["stats"]
     # Arcanes repeat their permanent effects on lines of their own.
     single = {line.strip() for line in lines if "\n" not in line}
     effects, ignored = [], []
@@ -112,7 +119,39 @@ def read_card(name, slot, fits, levels):
         effects += found
         if any(map(ABOUT_HITS.search, unread)):
             ignored.append(plain(line))
-    return {"n": name, "slot": slot, "for": fits, "top": len(levels) - 1, "fx": effects, "no": ignored}
+    return effects, ignored
+
+
+def read_card(name, slot, fits, levels, about=()):
+    """One mod or arcane at its highest rank. "ranks": all of them, for the few that do not grow evenly."""
+    effects, ignored = read_rank(levels[-1])
+    top = len(levels) - 1
+    card = {"n": name, "slot": slot, "for": fits, "top": top, "fx": effects, "no": ignored}
+    if name in EFFECTS:
+        listed = [list(effect) for effect in EFFECTS[name]]
+        card["fx"] = listed + [e for e in effects if e[0] not in [stat for stat, *_ in listed]]
+        card["no"] = []
+        if name in NEEDS:
+            card["when"] = NEEDS[name]
+    elif name in LEFT_OUT:
+        card["no"] = [LEFT_OUT[name]]
+    else:
+        ranks = [read_rank(level)[0] for level in levels]
+        if any(len(fx) != len(effects) or any(abs(low[1] - high[1] * (rank + 1) / (top + 1)) > 0.011 + abs(high[1]) * 0.02
+                                              for low, high in zip(fx, effects)) for rank, fx in enumerate(ranks)):
+            card["ranks"] = ranks
+    if any(FIXED_RATE in line for line in about):
+        card["fx"].append(["fixed_rate", 1, False])
+    return card
+
+
+def effects_at(card, rank):
+    """[[stat, amount, only sometimes], ...] of a mod or arcane that is not fully ranked."""
+    if "ranks" in card:
+        return card["ranks"][min(rank, len(card["ranks"]) - 1)]
+    share = (rank + 1) / (card["top"] + 1)
+    return [[stat, amount if stat in ("one_shot", "fixed_rate") else amount * share, sometimes]
+            for stat, amount, sometimes in card["fx"]]
 
 
 def read_mods(upgrades):
@@ -123,7 +162,10 @@ def read_mods(upgrades):
         path, name = r["uniqueName"], tidy(r["name"])
         if COPIES.search(path) and not any(word in name for word in UPGRADED):
             continue
-        mods[path] = read_card(name, r["type"].title(), r.get("compatName") or "", r["levelStats"])
+        mods[path] = read_card(name, r["type"].title(), r.get("compatName") or "", r["levelStats"],
+                               r.get("description") or ())
+        if r.get("modSet"):
+            mods[path]["set"] = r["modSet"].rsplit("/", 1)[1].removesuffix("SetMod")
         if r.get("isUtility"):
             mods[path]["exilus"] = 1
     # Some names are used twice. The rank tells those mods apart.
@@ -132,6 +174,10 @@ def read_mods(upgrades):
         if names[m["n"], m["slot"]] > 1:
             m["n"] += f" (up to rank {m['top']})"
     return mods
+
+
+def read_stances(upgrades):
+    return {r["uniqueName"]: [tidy(r["name"]), r.get("compatName") or ""] for r in upgrades if r.get("type") == "STANCE"}
 
 
 def read_arcanes(entries):
@@ -202,7 +248,14 @@ def read_weapons(raw, text):
         weapons[path] = {"n": name, "slot": slot, "fits": fits, "cc": round(r.get("criticalChance", 0), 4),
                          "cd": round(r.get("criticalMultiplier", 1), 3), "at": attacks,
                          "om": r.get("omegaAttenuation", 1), "rate": round(r.get("fireRate", 0), 3),
-                         "trigger": r.get("trigger") or ""}
+                         "trigger": r.get("trigger") or "", "mag": r.get("magazineSize", 0),
+                         "reload": round(r.get("reloadTime", 0), 3)}
+        burst = (r["behaviours"][0].get("burst") or {}) if r.get("behaviours") else {}
+        if burst.get("count", 1) > 1:
+            weapons[path]["burst"] = [burst["count"], burst.get("delay", 0)]
+        if slot == "Melee":
+            weapons[path]["windup"] = round(r.get("windUp", 0), 3)
+            weapons[path]["stance"] = [tag for tag in r.get("compatibilityTags", ())]
     return weapons
 
 
@@ -212,6 +265,8 @@ class Arsenal:
         self.mods = data["mods"]
         self.rivens = data.get("rivens", {})
         self.arcanes = data.get("arcanes", {})
+        self.stances = data.get("stances", {})
+        self.armory = armory.Armory(data.get("armory"))
 
     def mods_for(self, weapon):
         """Paths of the mods that fit, by name."""
@@ -232,6 +287,15 @@ class Arsenal:
 
 
 def load():
+    arsenal = load_export()
+    try:
+        arsenal.armory = armory.load()
+    except (Offline, ValueError, OSError):
+        pass  # the calculator then knows less, but works
+    return arsenal
+
+
+def load_export():
     condensed = CACHE_DIR / "arsenal.json"
     old = None
     try:
@@ -258,7 +322,7 @@ def load():
         raise Offline(str(error)) from None
     text = json.loads(words.read_bytes())
     data = {"format": FORMAT, "version": version, "mods": read_mods(upgrades),
-            "arcanes": read_arcanes(arcanes),
+            "arcanes": read_arcanes(arcanes), "stances": read_stances(upgrades),
             "rivens": read_rivens(json.loads(values.read_bytes())),
             "weapons": read_weapons(json.loads(weapons.read_bytes()), text)}
     write_file(condensed, json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode())

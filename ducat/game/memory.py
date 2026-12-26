@@ -179,6 +179,23 @@ def equipped_builds(document):
     return builds
 
 
+GENESIS = 512  # set for weapons with an Incarnon Genesis installed
+
+
+def evolutions(document):
+    """{weapon: [perk of each evolution as digits from 0, whether a Genesis is installed]}"""
+    found = {}
+    for section in ("LongGuns", "Pistols", "Melee"):
+        for weapon in document.get(section) or ():
+            perks, features = weapon.get("SkillTree"), weapon.get("Features") or 0
+            if isinstance(perks, str) and perks.isdigit() and weapon.get("ItemType"):
+                entry = [perks, bool(features & GENESIS)]
+                # Of two copies, the one with more evolutions.
+                if entry[::-1] > found.get(weapon["ItemType"], ["", False])[::-1]:
+                    found[weapon["ItemType"]] = entry
+    return found
+
+
 def trim(document):
     """Only what Ducat uses: what is owned, and nothing about the account."""
     out = {"synced": synced_at(document), "equipment": {}, "stacks": {}, "upgrades": {}}
@@ -211,6 +228,7 @@ def trim(document):
                                if isinstance(e, dict) and "ItemType" in e})
     out["tasks"] = finished_tasks(document)
     out["builds"] = equipped_builds(document)
+    out["evolutions"] = evolutions(document)
     out["mastery_rank"] = document.get("PlayerLevel", 0)
     out["credits"] = document.get("RegularCredits", 0)
     out["platinum"] = document.get("PremiumCredits", 0)
