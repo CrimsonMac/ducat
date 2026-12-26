@@ -1,0 +1,21 @@
+# The item data, prices and live missions come from other projects.
+# This notices within a week when one of them changes its format.
+name: Data sources
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: python -m tests.live

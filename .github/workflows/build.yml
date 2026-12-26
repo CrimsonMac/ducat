@@ -1,0 +1,133 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Unused names, syntax and shell script
+        run: |
+          pip install ruff
+          ruff check --select E9,F --exclude packaging .
+          shellcheck install.sh
+      - name: The tag matches the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: test "v$(python -c 'import ducat; print(ducat.__version__)')" = "$GITHUB_REF_NAME"
+
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13", "3.14"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0
+          pip install PyQt6
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m unittest discover -s tests -t .
+      - name: Install and remove it
+        run: |
+          ./install.sh
+          "$HOME/.local/bin/ducat" --version
+          ./install.sh --uninstall
+          test ! -e "$HOME/.local/bin/ducat"
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: pip install PyQt6 pyinstaller
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m unittest discover -s tests -t .
+      - name: Build
+        run: pyinstaller --noconfirm packaging/windows/ducat.spec
+      - name: Try the build
+        run: python packaging/windows/check.py dist/Ducat/Ducat.exe window.png
+      - name: Installer and zip
+        shell: pwsh
+        run: |
+          $version = python -c "import ducat; print(ducat.__version__)"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Qp "/DVersion=$version" packaging\windows\ducat.iss
+          if ($LASTEXITCODE) { throw "the installer could not be built" }
+          Compress-Archive dist\Ducat "dist\Ducat-$version-windows.zip"
+      - name: Install, update and remove it
+        shell: pwsh
+        run: |
+          $setup = (Get-Item dist\Ducat-*-setup.exe).FullName
+          $program = "$env:LOCALAPPDATA\Programs\Ducat\Ducat.exe"
+          foreach ($i in 1, 2) {
+            $p = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+            if ($p.ExitCode) { throw "setup failed with exit code $($p.ExitCode)" }
+            # The second round has to close this one to replace its files.
+            Start-Process $program
+            Start-Sleep 8
+          }
+          if (@(Get-Process Ducat).Count -ne 1) { throw "expected one running copy" }
+          Start-Process "$env:LOCALAPPDATA\Programs\Ducat\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
+          Start-Sleep 3
+          if (Test-Path $program) { throw "it is still installed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/Ducat-*-setup.exe
+            dist/Ducat-*-windows.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window
+          path: window.png
+          if-no-files-found: ignore
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check, linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: files
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          git archive --format=tar.gz --prefix="ducat-$version/" -o "files/ducat-$version-linux.tar.gz" "$TAG"
+          cd files
+          notes="$(printf 'SHA-256\n\n```\n%s\n```\n' "$(sha256sum *)")"
+          gh release create "$TAG" * --repo "$GITHUB_REPOSITORY" --draft --title "Ducat $version" --notes "$notes"
