@@ -85,14 +85,15 @@ jobs:
         run: |
           $setup = (Get-Item dist\Ducat-*-setup.exe).FullName
           $program = "$env:LOCALAPPDATA\Programs\Ducat\Ducat.exe"
-          foreach ($i in 1, 2) {
-            $p = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
-            if ($p.ExitCode) { throw "setup failed with exit code $($p.ExitCode)" }
-            # The second round has to close this one to replace its files.
-            Start-Process $program
-            Start-Sleep 8
-          }
-          if (@(Get-Process Ducat).Count -ne 1) { throw "expected one running copy" }
+          Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
+          Start-Process $program
+          Start-Sleep 8
+          $first = (Get-Process Ducat).Id
+          # An update has to close the running copy, replace it and start it again.
+          Start-Process $setup '/SILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=yes'
+          Start-Sleep 25
+          $second = @((Get-Process Ducat).Id)
+          if ($second.Count -ne 1 -or $second[0] -eq $first) { throw "running after the update: $second, before: $first" }
           Start-Process "$env:LOCALAPPDATA\Programs\Ducat\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
           Start-Sleep 3
           if (Test-Path $program) { throw "it is still installed" }

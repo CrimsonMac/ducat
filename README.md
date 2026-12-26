@@ -28,6 +28,7 @@ There is no overlay, no account and no browser engine. It sits in the tray and w
 - **Log.** The game's log with the important lines in plain words, as it is being written, from an earlier session or from a file. Search it, filter by topic, or show only warnings and errors. One button saves a copy to your downloads folder. The game erases its log at every launch, so Ducat keeps a compressed copy of each session.
 - **Real prices.** Prices come from completed sales and are capped at what the item is generally offered for, so neither an absurd listing nor an absurd trade decides them. What hardly sells is not suggested for selling.
 - **Notifications**, if you turn them on: a finished Foundry item, Baro Ki'Teer's arrival, or a fissure for a relic that can help one of your goals.
+- **Updates itself** with one button, on Linux and Windows.
 - **Light.** Nothing polls the game. Live missions are only fetched while the window is open, or for the notifications that need them.
 
 ## Requirements
@@ -46,7 +47,7 @@ Download `Ducat-…-setup.exe` from the [latest release](https://github.com/Crim
 
 The files are not signed, so Windows may warn that it does not know the publisher. **More info → Run anyway** starts it. The release page lists the SHA-256 of each file, and the [build log](https://github.com/CrimsonMac/ducat/actions) shows how it was made from this source.
 
-To update, run the newer setup; it closes Ducat first. Remove it under **Settings → Apps**. Your settings and history stay.
+Remove it under **Settings → Apps**. Your settings and history stay.
 
 ### Linux
 
@@ -56,7 +57,7 @@ Download and unpack `ducat-…-linux.tar.gz` from the [latest release](https://g
 ./install.sh
 ```
 
-This adds Ducat to the app menu and the `ducat` command to `~/.local/bin`. It needs no root, and the downloaded folder can be deleted afterwards. Run it again from a newer copy to update. `./install.sh --uninstall` removes it and keeps your settings and history.
+This adds Ducat to the app menu and the `ducat` command to `~/.local/bin`. It needs no root, and the downloaded folder can be deleted afterwards. `./install.sh --uninstall` removes it and keeps your settings and history.
 
 To try it without installing, run `bin/ducat`.
 
@@ -69,6 +70,8 @@ Start Ducat and press **Connect inventory** on the Today page. Then start Warfra
 **Spares.** A prime part counts as spare once you have more than you need for the items you have not mastered or built. **Settings → Spare copies of each prime part to keep** holds back more.
 
 **Closing the window** keeps Ducat in the tray, where it goes on recording missions. This can be turned off in Settings, which also has **Start when I log in**.
+
+**Updates.** Ducat looks for a new version once a day and shows an **Update** button at the bottom right when there is one. It closes, updates and starts again. **Help → Check for updates** looks right away, and Settings can turn the daily look off. The download has to match the checksum GitHub publishes for it. Copies that were not installed with the setup or `install.sh` get a link to the download page instead.
 
 **Older logs.** If you kept copies of EE.log, add their missions with **File → Import missions from logs**, or with `ducat --import-logs EE-1.log EE-2.log`. `ducat --quit` closes the running copy.
 
@@ -118,6 +121,7 @@ It downloads public data from these addresses, and sends nothing about you:
 | `api.warframe.market` | names of tradable items |
 | `relics.run` | daily sales and asking prices |
 | `origin.warframe.com`, `content.warframe.com` | mod descriptions, only when the Damage page is opened |
+| `api.github.com`, `github.com` | new versions of Ducat, once a day unless you turn it off |
 | `api.warframe.com` | fissures, Baro Ki'Teer and the checklist, while the window is open; also every five minutes in the background if you turn on notifications for fissures or Baro |
 
 ## How it works

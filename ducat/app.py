@@ -11,7 +11,7 @@ from PyQt6.QtGui import QIcon
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from . import APP_ID, APP_NAME, __version__
+from . import APP_ID, APP_NAME, __version__, system
 from .paths import RES_DIR
 from .text import counted
 
@@ -151,4 +151,7 @@ def main(argv=None):
     code = app.exec()
     window.hide()
     controller.stop()
+    if controller.updater.restart:
+        server.close()  # the new version would take this one for a running copy
+        system.restart()
     return code

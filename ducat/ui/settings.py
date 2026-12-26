@@ -82,6 +82,7 @@ class SettingsDialog(QDialog):
         group = self._group(box, "General")
         self._check(group, "Keep running in the system tray when the window is closed", config["keep_in_tray"],
                     lambda on: config.__setitem__("keep_in_tray", on), "Missions are recorded while Ducat runs.")
+        self._check(group, "Look for a new version once a day", config["check_updates"], controller.set_check_updates)
         self._check(group, "Start when I log in", system.autostart_enabled(), system.set_autostart)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)

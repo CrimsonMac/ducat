@@ -5,7 +5,7 @@ from functools import partial
 from PyQt6.QtCore import QByteArray, QEvent, QSize, Qt, QTimer
 from PyQt6.QtGui import QKeySequence
 from PyQt6.QtWidgets import (
-    QApplication, QFileDialog, QFrame, QHBoxLayout, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QSplitter,
+    QApplication, QFileDialog, QFrame, QHBoxLayout, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QSplitter,
     QStackedWidget, QWidget)
 
 from .. import APP_NAME, __version__
@@ -14,6 +14,7 @@ from . import look
 from .files import LOGS, save_log
 from .pages import PAGES
 from .settings import SettingsDialog
+from .update import UpdateDialog
 from .widgets import label, tint
 
 TICK = 30_000
@@ -63,6 +64,12 @@ class Window(QMainWindow):
         self.account = label()
         self.statusBar().addWidget(self.status, 1)
         self.statusBar().addPermanentWidget(self.account)
+        self.update_button = QPushButton()
+        self.update_button.clicked.connect(self.open_update)
+        self.update_button.hide()
+        self.statusBar().addPermanentWidget(self.update_button)
+        controller.updater.changed.connect(self._show_update)
+        controller.updater.leaving.connect(QApplication.quit)
         self._draw_icons()
         self._make_menus()
 
@@ -90,6 +97,8 @@ class Window(QMainWindow):
         menu.addSeparator()
         menu.addAction("&Find", QKeySequence.StandardKey.Find, self._focus_search)
         menu = self.menuBar().addMenu("&Help")
+        menu.addAction("&Check for updates…", self.open_update)
+        menu.addSeparator()
         menu.addAction(f"&About {APP_NAME}", lambda: QMessageBox.about(
             self, f"About {APP_NAME}", ABOUT.format(name=APP_NAME, version=__version__)))
 
@@ -145,6 +154,14 @@ class Window(QMainWindow):
         raw = self.controller.snapshot
         self.account.setText("     ".join((f"MR {raw.get('mastery_rank', 0)}", f"{raw.get('platinum', 0):,} platinum",
                                            f"{raw.get('credits', 0):,} credits")) if raw else "")
+
+    def _show_update(self):
+        release = self.controller.updater.release
+        self.update_button.setVisible(bool(release))
+        self.update_button.setText(f"Update to {release.version}" if release else "")
+
+    def open_update(self):
+        UpdateDialog(self.controller.updater, self).exec()
 
     def open_settings(self):
         SettingsDialog(self.controller, self).exec()

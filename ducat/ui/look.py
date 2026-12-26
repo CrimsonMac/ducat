@@ -31,8 +31,11 @@ def icon(name):
     """One of Ducat's own line icons, in the text colour of the desktop theme."""
     drawing = (RES_DIR / "icons" / f"{name}.svg").read_text("utf-8")
     result = QIcon()
+    # The style of Windows 11 only shades the selected row and keeps the text as it is.
+    plain = QApplication.style().objectName() == "windows11"
+    on_selection = QPalette.ColorRole.WindowText if plain else QPalette.ColorRole.HighlightedText
     for mode, role in ((QIcon.Mode.Normal, QPalette.ColorRole.WindowText),
-                       (QIcon.Mode.Selected, QPalette.ColorRole.HighlightedText)):
+                       (QIcon.Mode.Selected, on_selection)):
         ink = QApplication.palette().color(role).name()
         svg = QSvgRenderer(QByteArray(drawing.replace("currentColor", ink).encode()))
         for size in (22, 44):

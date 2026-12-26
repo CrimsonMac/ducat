@@ -41,6 +41,7 @@ Name: "{autodesktop}\Ducat"; Filename: "{app}\Ducat.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Ducat.exe"; Description: "{cm:LaunchProgram,Ducat}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Ducat.exe"; Flags: nowait; Check: Updating
 
 [UninstallRun]
 Filename: "{app}\Ducat.exe"; Parameters: "--quit"; RunOnceId: "Quit"
@@ -50,6 +51,12 @@ Filename: "{app}\Ducat.exe"; Parameters: "--quit"; RunOnceId: "Quit"
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "Ducat"; Flags: uninsdeletevalue dontcreatekey
 
 [Code]
+{ Ducat starts the setup with /UPDATE=yes and expects to be started again. }
+function Updating: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|no}') = 'yes';
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;

@@ -10,11 +10,12 @@ from pathlib import Path
 
 from .. import APP_NAME
 
-__all__ = ["CONFIG_DIR", "DATA_DIR", "CACHE_DIR", "WATCH_BY_TIME", "Memory", "autostart_enabled", "find_game",
-           "find_logs", "lower_priority", "set_autostart", "show_in_folder"]
+__all__ = ["CONFIG_DIR", "DATA_DIR", "CACHE_DIR", "UPDATE_FILE", "WATCH_BY_TIME", "Memory", "autostart_enabled", "find_game",
+           "find_logs", "install_update", "installed", "lower_priority", "set_autostart", "show_in_folder"]
 
 # The game keeps its log open, and Windows reports a new size only once a file is closed.
 WATCH_BY_TIME = True
+UPDATE_FILE = "-setup.exe"
 GAME_EXE = "warframe.x64.exe"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
@@ -184,3 +185,19 @@ def show_in_folder(path):
     # Explorer wants the comma and the quotes exactly like this, so not as a list.
     subprocess.Popen(f'explorer /select,"{Path(path)}"')
     return True
+
+
+# Updates
+
+
+def installed():
+    return bool(getattr(sys, "frozen", False)) and Path(sys.executable).with_name("unins000.exe").exists()
+
+
+def install_update(setup):
+    """Start the setup. It closes Ducat, replaces it and starts it again."""
+    # The variable keeps the new program from taking itself for a part of this one.
+    subprocess.Popen([str(setup), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE=yes"],
+                     env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"},
+                     creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+    return False

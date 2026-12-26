@@ -3,15 +3,19 @@
 import os
 import re
 import shutil
+import subprocess
 import sys
+import tarfile
+import tempfile
 from pathlib import Path
 
 from .. import APP_ID, APP_NAME
 
-__all__ = ["CONFIG_DIR", "DATA_DIR", "CACHE_DIR", "WATCH_BY_TIME", "Memory", "autostart_enabled", "find_game",
-           "find_logs", "lower_priority", "set_autostart", "show_in_folder"]
+__all__ = ["CONFIG_DIR", "DATA_DIR", "CACHE_DIR", "UPDATE_FILE", "WATCH_BY_TIME", "Memory", "autostart_enabled", "find_game",
+           "find_logs", "install_update", "installed", "lower_priority", "restart", "set_autostart", "show_in_folder"]
 
 WATCH_BY_TIME = False
+UPDATE_FILE = "-linux.tar.gz"
 WARFRAME_APPID = "230410"
 STEAM_ROOTS = (
     "~/.local/share/Steam",
@@ -165,3 +169,36 @@ def show_in_folder(path):
     files.add([QUrl.fromLocalFile(str(path)).toString()], QMetaType.Type.QStringList.value)
     call.setArguments([files, ""])
     return bus.call(call, timeout=3000).type() != QDBusMessage.MessageType.ErrorMessage
+
+
+# Updates
+
+
+def _home():
+    """Where install.sh puts Ducat."""
+    return Path.home() / ".local" / "lib" / "ducat"
+
+
+def installed():
+    return Path(__file__).resolve().parents[2] == _home().resolve()
+
+
+def install_update(archive):
+    """Unpack a release and run its install.sh."""
+    with tempfile.TemporaryDirectory(prefix="ducat-") as folder:
+        with tarfile.open(archive) as files:
+            for entry in files:
+                parts = Path(entry.name).parts
+                if not (entry.isfile() or entry.isdir()) or ".." in parts or Path(entry.name).is_absolute():
+                    raise OSError(f"unexpected entry in the archive: {entry.name}")
+                files.extract(entry, folder, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
+        script, = Path(folder).glob("*/install.sh")
+        done = subprocess.run(["sh", str(script)], capture_output=True, text=True, timeout=120)
+        if done.returncode:
+            raise OSError((done.stdout + done.stderr).strip())
+    return True
+
+
+def restart():
+    """Replace this process with the version that is installed now."""
+    os.execv(sys.executable, [sys.executable, str(_home() / "bin" / "ducat")])

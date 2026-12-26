@@ -9,6 +9,7 @@ DEFAULTS = {
     "read_inventory": None,  # None: not asked yet
     "log_path": "",
     "keep_in_tray": True,
+    "check_updates": True,
     "keep_sets": 0,  # spare copies of each prime part to hold back from selling
     "window": {},  # size, dividers and page, as the window left them
     "keep_logs": True,

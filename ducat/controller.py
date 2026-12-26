@@ -23,6 +23,7 @@ from .jobs import Jobs
 from .notify import Notifier
 from .paths import DATA_DIR, write_file
 from .text import ago
+from .update import Updater
 
 WORLD_EVERY = 2 * 60 * 1000
 WORLD_HIDDEN = 5 * 60 * 1000  # only with notifications for fissures or Baro
@@ -61,6 +62,7 @@ class Controller(QObject):
         self._world_timer = self._timer(WORLD_EVERY, self.refresh_world)
         self._data_timer = self._timer(DATA_EVERY, self.refresh_data)
         self.notifier = Notifier(self)
+        self.updater = Updater(self)
 
     def _timer(self, interval, call):
         timer = QTimer(self)
@@ -71,6 +73,7 @@ class Controller(QObject):
     def start(self):
         self.open_log()
         self.refresh_data()
+        self.updater.start()
         if not self._visible:
             self.follow_world()
 
@@ -155,6 +158,10 @@ class Controller(QObject):
     def set_keep_logs_size(self, megabytes):
         self.config["keep_logs_mb"] = megabytes
         self.keeper.limit = megabytes << 20
+
+    def set_check_updates(self, on):
+        self.config["check_updates"] = on
+        self.updater.follow()
 
     def set_notify(self, what, on):
         self.config["notify_" + what] = on
