@@ -41,6 +41,8 @@ class Setup:
     statuses: int = 0  # different status effects on the enemy
     combo: float = 1  # melee combo multiplier
     heavy: bool = False  # heavy attacks are multiplied by the combo
+    beam: bool = False  # all beams of a shot hit as one
+    rate: float = 0.0  # shots a second, 0 when that is not known
     extra_damage: float = 0.0
     multiplier: float = 1.0
 
@@ -51,6 +53,7 @@ class Hit:
     chance: float
     body: float
     weak_point: float  # 0: cannot hit one
+    weak_chance: float = 0.0  # weak points can have a critical chance of their own
 
 
 @dataclass
@@ -81,6 +84,14 @@ class Result:
     lets_through: float
     status_chance: float = 0.0  # for each projectile
     effects: list = field(default_factory=list)
+    weak_average: float = 0.0  # like average, for a weak point
+    weak_crit: float = 0.0
+    rate: float = 0.0
+
+    @property
+    def per_second(self):
+        """Damage to the body while firing, status effects included."""
+        return (self.average + self.from_status) * self.rate
 
     @property
     def from_status(self):
@@ -120,7 +131,8 @@ def combine(elements):
 
 def more_damage(setup):
     """What the base damage is multiplied by."""
-    return max(0.0, 1 + total(setup, "damage") + total(setup, "per_status") * setup.statuses + setup.extra_damage)
+    heavy = total(setup, "heavy") if setup.heavy else 0
+    return max(0.0, 1 + total(setup, "damage") + heavy + total(setup, "per_status") * setup.statuses + setup.extra_damage)
 
 
 def status_effects(setup, types, status, projectiles, crit, through, weakness, faction):
@@ -168,34 +180,50 @@ def modded_types(setup):
 KINDS = frozenset(COMBINED.values()) | {"Void", "Tau"}
 
 
+def odds(chance):
+    """{crit tier: how often}"""
+    low = math.floor(chance + 1e-9)
+    return {tier: share for tier, share in ((low, 1 - (chance - low)), (low + 1, chance - low)) if share > 1e-6}
+
+
 def calculate(setup, enemy, level, steel_path=False):
     types = modded_types(setup)
     health, shields, armor = at_level(enemy, level, steel_path)
     through = armor_lets_through(armor)
     weakness = FACTIONS.get(enemy.faction, {})
-    chance = setup.crit_chance * (1 + total(setup, "crit_chance")
-                                  + total(setup, "crit_per_combo") * (setup.combo - 1))
+    more_crit = 1 + total(setup, "crit_chance") + total(setup, "crit_per_combo") * (setup.combo - 1)
+    chance = max(0.0, setup.crit_chance * more_crit)
+    weak_chance = max(0.0, setup.crit_chance * (more_crit + total(setup, "weak_crit")))
     crit = setup.crit_damage * (1 + total(setup, "crit_damage"))
-    projectiles = setup.projectiles * (1 + total(setup, "multishot"))
+    projectiles = setup.projectiles * (1 if total(setup, "one_shot") else max(0.0, 1 + total(setup, "multishot")))
+    status = max(0.0, setup.status * (1 + total(setup, "status_chance")
+                                      + total(setup, "status_per_combo") * (setup.combo - 1)))
+    if setup.beam:
+        # The beams of one shot add up to a single hit, with the status chance of all of them.
+        types = {kind: amount * projectiles for kind, amount in types.items()}
+        status, merged, projectiles = status * projectiles, projectiles, 1
+    else:
+        merged = 1
     faction = 1 + total(setup, "vs " + BANES.get(enemy.faction, "-"))
     times = setup.multiplier * faction
     if setup.heavy:
         times *= setup.combo
     plain = sum(amount * weakness.get(kind, 1) for kind, amount in types.items()) * through * times
-    spot = enemy.weak_point + total(setup, "weak_point")
-    chance = max(0.0, chance)
-    low = math.floor(chance + 1e-9)
-    odds = {low: 1 - (chance - low), low + 1: chance - low}
+    # On a head, bonuses to weak point damage count one and a half times.
+    spot = enemy.weak_point + total(setup, "weak_point") * (1.5 if enemy.crit_spot else 1)
+    if enemy.crit_spot:
+        spot *= 1 + total(setup, "headshot")
+    no_spot = setup.area or enemy.weak_point <= 1
+    on_body, on_spot = odds(chance), {} if no_spot else odds(weak_chance)
     hits = []
-    for tier, odd in odds.items():
-        if odd <= 1e-6:
-            continue
+    for tier in sorted(on_body.keys() | on_spot.keys()):
         name = TIERS[tier] if tier < len(TIERS) else f"Red crit, tier {tier}"
-        body = plain * (1 + tier * (crit - 1))
         head = plain * spot * (1 + tier * (crit * (2 if enemy.crit_spot else 1) - 1))
-        hits.append(Hit(name, odd, body, 0 if setup.area or enemy.weak_point <= 1 else head))
+        hits.append(Hit(name, on_body.get(tier, 0), plain * (1 + tier * (crit - 1)), 0 if no_spot else head,
+                        on_spot.get(tier, 0)))
     average = sum(h.body * h.chance for h in hits) * projectiles
-    status = max(0.0, setup.status * (1 + total(setup, "status_chance")
-                                      + total(setup, "status_per_combo") * (setup.combo - 1)))
-    effects = status_effects(setup, types, status, projectiles, 1 + chance * (crit - 1), through, weakness, faction)
-    return Result(types, chance, crit, projectiles, hits, average, health, shields, armor, through, status, effects)
+    weak_average = sum(h.weak_point * h.weak_chance for h in hits) * projectiles
+    effects = status_effects(setup, types, status, projectiles, merged * (1 + chance * (crit - 1)), through, weakness,
+                             faction)
+    return Result(types, chance, crit, projectiles, hits, average, health, shields, armor, through, status, effects,
+                  weak_average, 0 if no_spot else weak_chance, setup.rate * max(0.0, 1 + total(setup, "fire_rate")))

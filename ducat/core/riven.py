@@ -9,6 +9,7 @@ WITH_DRAWBACK = 1.25
 TAGS = {
     "WeaponDamageAmountMod": "damage", "WeaponMeleeDamageMod": "damage", "WeaponFireIterationsMod": "multishot",
     "WeaponCritChanceMod": "crit_chance", "WeaponCritDamageMod": "crit_damage",
+    "WeaponFireRateMod": "fire_rate",
     "WeaponStunChanceMod": "status_chance", "WeaponProcTimeMod": "status_time", "WeaponStatusDamage": "status_damage",
     "WeaponImpactDamageMod": "Impact", "WeaponArmorPiercingDamageMod": "Puncture", "WeaponSlashDamageMod": "Slash",
     "WeaponFireDamageMod": "Heat", "WeaponFreezeDamageMod": "Cold", "WeaponElectricityDamageMod": "Electricity",
@@ -20,6 +21,7 @@ TAGS = {
 # What can be entered by hand, in the words of the card.
 STATS = (("Damage", "damage"), ("Multishot", "multishot"), ("Critical Chance", "crit_chance"),
          ("Critical Damage", "crit_damage"), ("Status Chance", "status_chance"), ("Status Duration", "status_time"),
+         ("Fire Rate or Attack Speed", "fire_rate"),
          ("Heat", "Heat"), ("Cold", "Cold"), ("Electricity", "Electricity"), ("Toxin", "Toxin"),
          ("Impact", "Impact"), ("Puncture", "Puncture"), ("Slash", "Slash"),
          ("Damage to Grineer", "vs Grineer"), ("Damage to Corpus", "vs Corpus"), ("Damage to Infested", "vs Infested"))

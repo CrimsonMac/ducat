@@ -4,7 +4,7 @@ import unittest
 from ducat.core import riven
 from ducat.core.damage import SCREEN_LIMIT, Setup, calculate, combine, modded_types
 from ducat.core.enemies import ENEMIES, FACTIONS, Enemy, armor_lets_through, at_level
-from ducat.data.arsenal import Arsenal, read_effect, read_mods, unpack
+from ducat.data.arsenal import Arsenal, read_arcanes, read_effects, read_mods, unpack
 
 DUMMY = Enemy("Dummy", "None", 1, 1000)
 GUNNER = next(e for e in ENEMIES if e.name == "Heavy Gunner")
@@ -92,6 +92,36 @@ class DamageTest(unittest.TestCase):
         self.assertAlmostEqual(riven.stats([[damage, zoom], []], 8, values, 0.5)[0][1], 1.65 * 0.99 / 2, places=3)
         self.assertEqual(riven.family({"slot": "Primary", "fits": ["PRIMARY", "Shotgun"]}), "Shotgun")
 
+    def test_weak_points(self):
+        acuity = [["weak_point", 3.5, False], ["weak_crit", 3.5, False], ["one_shot", 1, False]]
+        for mods, times in (([], 3), (acuity, 8.25), ([*acuity, ["headshot", 0.3, False]], 10.725)):
+            plain, = calculate(Setup({"Void": 100}, mods=mods), GUNNER, 1).hits
+            self.assertAlmostEqual(plain.weak_point / plain.body, times)
+        # Only weak points get the extra critical chance, and it adds to that of other mods.
+        result = calculate(Setup({"Void": 100}, 0.2, 2, 1, mods=[*acuity, ["crit_chance", 1.0, False],
+                                                                 ["multishot", 2.0, False]]), GUNNER, 1)
+        self.assertAlmostEqual(result.crit_chance, 0.4)
+        self.assertAlmostEqual(result.weak_crit, 0.2 * 5.5)
+        self.assertEqual(result.projectiles, 1)
+        self.assertEqual([(h.name, round(h.chance, 3), round(h.weak_chance, 3)) for h in result.hits],
+                         [("No crit", 0.6, 0), ("Yellow crit", 0.4, 0.9), ("Orange crit", 0, 0.1)])
+        self.assertAlmostEqual(result.weak_average, sum(h.weak_point * h.weak_chance for h in result.hits))
+
+    def test_beams_hit_as_one(self):
+        mods = [["multishot", 1.0, False], ["fire_rate", 0.5, False]]
+        one = calculate(Setup({"Slash": 100}, status=0.3, mods=mods, rate=10), DUMMY, 1)
+        beam = calculate(Setup({"Slash": 100}, status=0.3, mods=mods, rate=10, beam=True), DUMMY, 1)
+        self.assertAlmostEqual(beam.hits[0].body, 2 * one.hits[0].body)
+        self.assertAlmostEqual(beam.average, one.average)
+        self.assertAlmostEqual(beam.status_chance, 0.6)
+        self.assertAlmostEqual(beam.from_status, 2 * one.from_status)  # more of them, and each one stronger
+        self.assertAlmostEqual(one.per_second, (one.average + one.from_status) * 15)
+
+    def test_heavy_attacks(self):
+        mods = [["damage", 1.0, False], ["heavy", 1.0, False]]
+        self.assertAlmostEqual(calculate(Setup({"Void": 32}, mods=mods), DUMMY, 1).average, 64)
+        self.assertAlmostEqual(calculate(Setup({"Void": 32}, mods=mods, heavy=True), DUMMY, 1).average, 96)
+
     def test_combo(self):
         heavy = calculate(Setup({"Slash": 32}, crit_chance=0.2, crit_damage=2, combo=12, heavy=True,
                                 mods=[["crit_per_combo", 0.4, False]]), DUMMY, 1)
@@ -123,22 +153,47 @@ class DamageTest(unittest.TestCase):
 
 class ArsenalTest(unittest.TestCase):
     def test_mod_lines(self):
-        for line, effect in {
-            "+165% Damage": ["damage", 1.65, False],
-            "+120% Melee Damage": ["damage", 1.2, False],
-            "+90% <DT_FIRE_COLOR>Heat": ["Heat", 0.9, False],
-            "x1.55 Damage to Grineer": ["vs Grineer", 0.55, False],
-            "x1.3 Damage to the Murmur": ["vs Murmur", 0.3, False],
-            "+200% Critical Chance (x2 for Heavy Attacks)": ["crit_chance", 2.0, False],
-            "+40% Critical Chance stacks with Combo Multiplier": ["crit_per_combo", 0.4, False],
-            "On Kill:\r\n+30% Multishot for 20s. Stacks up to 5x": ["multishot", 1.5, True],
-            "On Weak Point Kill:\r\n+135% Critical Chance when Aiming for 9s": ["crit_chance", 1.35, True],
-            "On Melee Kill:\r\n+30% Status Chance for 20s. Stacks up to 4x": ["status_chance", 1.2, True],
-            "-15% Fire Rate": None, "+60% Status Damage": ["status_damage", 0.6, False], "+30% chance to apply <DT_SLASH_COLOR> on Critical": None,
+        for line, effects in {
+            "+165% Damage": [["damage", 1.65, False]],
+            "+120% Melee Damage": [["damage", 1.2, False]],
+            "+90% <DT_FIRE_COLOR>Heat": [["Heat", 0.9, False]],
+            "x1.55 Damage to Grineer": [["vs Grineer", 0.55, False]],
+            "x1.3 Damage to the Murmur": [["vs Murmur", 0.3, False]],
+            "+200% Critical Chance (x2 for Heavy Attacks)": [["crit_chance", 2.0, False]],
+            "+55% Fire Rate (x2 for Bows)": [["fire_rate", 0.55, False]],
+            "+40% Critical Chance stacks with Combo Multiplier": [["crit_per_combo", 0.4, False]],
+            "+120% Melee Damage on Heavy Attack": [["heavy", 1.2, False]],
+            "+120% Status Chance and Critical Chance": [["status_chance", 1.2, False], ["crit_chance", 1.2, False]],
+            "+350% Weak Point Critical Chance. Multishot cannot be modified.": [
+                ["weak_crit", 3.5, False], ["one_shot", 1, False]],
+            "On Kill:\r\n+30% Multishot for 20s. Stacks up to 5x": [["multishot", 1.5, True]],
+            "On Weak Point Kill:\r\n+135% Critical Chance when Aiming for 9s": [["crit_chance", 1.35, True]],
+            "On Melee Kill:\r\n+30% Status Chance for 20s. Stacks up to 4x.": [["status_chance", 1.2, True]],
+            "On <DT_FIRE_COLOR>Heat Status Effect:\r\n+12% Damage for 10s. Stacks up to 480%.": [["damage", 4.8, True]],
+            "On Ability Cast: Gain 60% Corrosive Damage on Melee strikes for 25s. Stacks up to 240%.": [
+                ["Corrosive", 2.4, True]],
+            "On <DT_FREEZE_COLOR>Cold Status Effect:\r\n+3% Critical Damage and +2.25% Multishot for 12s. "
+            "Stacks up to 40x.": [["crit_damage", 1.2, True], ["multishot", 0.9, True]],
+            "+30% to Headshot Multiplier": [["headshot", 0.3, False]],
+            "+30% chance to apply <DT_SLASH_COLOR> on Critical": [], "Gain +1% damage for each unit of armor": [],
+            "+2.2 Punch Through": [], "On Hit: Increase Critical Chance by 10%. Resets after 6 Big Critical Hit.": [],
         }.items():
             with self.subTest(line):
-                found = read_effect(line)
-                self.assertEqual(found and [found[0], round(found[1], 6), found[2]], effect)
+                found, unread = read_effects(line)
+                self.assertEqual([[stat, round(amount, 6), sometimes] for stat, amount, sometimes in found], effects)
+                self.assertEqual(bool(unread), not effects)
+
+    def test_an_arcane(self):
+        lines = ["On Weak Point Kill:\r\n+120% Damage for 24s. Stacks up to 3x.\r\n+30% to Headshot Multiplier\r\n"
+                 "-50% Weapon Recoil", "+30% to Headshot Multiplier", "-50% Weapon Recoil"]
+        arcanes = read_arcanes([{"uniqueName": "/a", "name": "Primary Deadhead", "levelStats": [{"stats": lines}] * 6},
+                                {"uniqueName": "/b", "name": "Arcane Grace", "levelStats": [{"stats": []}]}])
+        self.assertEqual(list(arcanes), ["/a"])
+        card = arcanes["/a"]
+        self.assertEqual((card["top"], card["for"], card["no"]), (5, "PRIMARY", []))
+        # Its permanent effects are listed twice, but count once.
+        self.assertEqual([[stat, round(x, 6), when] for stat, x, when in card["fx"]],
+                         [["damage", 3.6, True], ["headshot", 0.3, False]])
 
     def test_index_with_size_and_end_marker(self):
         text = b"ExportUpgrades_en.json!00_x\r\n" * 30
@@ -155,7 +210,8 @@ class ArsenalTest(unittest.TestCase):
                           card("/Mods/Expert/Damage", "Primed Shot", "+200% Damage"),
                           card("/Mods/Expert/Crit", "GALVANIZED STEEL", "+110% Critical Chance"),
                           card("/Mods/Reload", "Fast Hands", "+30% Reload Speed")])
-        self.assertEqual(set(mods), {"/Mods/Damage", "/Mods/Expert/Damage", "/Mods/Expert/Crit"})
+        self.assertEqual(set(mods), {"/Mods/Damage", "/Mods/Expert/Damage", "/Mods/Expert/Crit", "/Mods/Reload"})
+        self.assertEqual((mods["/Mods/Reload"]["fx"], mods["/Mods/Reload"]["no"]), ([], []))
         self.assertEqual(mods["/Mods/Damage"]["top"], 1)
         self.assertEqual(mods["/Mods/Damage"]["no"], ["Cull: +50% Damage when bored"])
 

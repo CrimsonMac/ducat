@@ -16,7 +16,8 @@ from .fetch import Offline, cached, download
 
 INDEX = "https://origin.warframe.com/PublicExport/index_en.txt.lzma"
 MANIFEST = "https://content.warframe.com/PublicExport/Manifest/"
-FORMAT = 3
+PARTS = ("ExportUpgrades", "ExportRelicArcane")
+FORMAT = 4
 
 TYPES = {
     "DT_IMPACT": "Impact", "DT_PUNCTURE": "Puncture", "DT_SLASH": "Slash", "DT_FIRE": "Heat", "DT_FREEZE": "Cold",
@@ -30,19 +31,27 @@ COPIES = re.compile(r"/(Beginner|Intermediate|PvPMods|Expert)/")
 UPGRADED = ("Primed", "Amalgam", "Galvanized")  # kept in the same folders, but mods of their own
 STATS = {"Damage": "damage", "Melee Damage": "damage", "Critical Chance": "crit_chance",
          "Critical Damage": "crit_damage", "Multishot": "multishot", "Weak Point Damage": "weak_point",
-         "Critical Chance stacks with Combo Multiplier": "crit_per_combo", "Tau Damage": "Tau",
-         "Status Chance": "status_chance", "Status Damage": "status_damage", "Status Duration": "status_time",
-         "Status Chance per Combo Multiplier": "status_per_combo",
+         "Weak Point Critical Chance": "weak_crit", "Critical Chance on Weak Point Hits": "weak_crit",
+         "to Headshot Multiplier": "headshot", "Melee Damage on Heavy Attack": "heavy",
+         "Critical Chance stacks with Combo Multiplier": "crit_per_combo", "Fire Rate": "fire_rate",
+         "Attack Speed": "fire_rate", "Status Chance": "status_chance", "Status Damage": "status_damage",
+         "Status Duration": "status_time", "Status Chance per Combo Multiplier": "status_per_combo",
          "Direct Damage per Status Type affecting the target": "per_status",
-         "Melee Damage per Status Type affecting the target": "per_status"}
-EFFECT = re.compile(r"([+-][\d.]+)% (.+?)(?: \(x[\d.]+ for [\w ]+\))?$")
-TIMED = re.compile(r" (?:when Aiming )?for [\d.]+s\b.*$")
-STACKS = re.compile(r"Stacks? up to (\d+)x")
+         "Melee Damage per Status Type affecting the target": "per_status",
+         **{kind: kind for kind in TYPES.values()}, **{kind + " Damage": kind for kind in TYPES.values()}}
+EFFECT = re.compile(r"(?:Gain )?([+-]?[\d.]+)% (.+?)(?: \(x[\d.]+ for [\w ]+\))?$")
+WHEN = re.compile(r"(?:On|While|During|After) [^:]*:\s*")
+TIMED = re.compile(r"(?: on Melee strikes)?(?: when Aiming)? for [\d.]+s\b.*$")
+STACKS = re.compile(r"\.? Stacks? up to ([\d.]+)(x|%)")
+CLAUSES = re.compile(r"\. | and (?=[+-]?[\d.]+%)")
 FACTION = re.compile(r"x([\d.]+) Damage to (?:the )?(\w+)$")
-
-
-ABOUT_HITS = re.compile(r"Damage|Critical|Multishot|Status Chance|Status Duration")
+ONE_SHOT = "Multishot cannot be modified"
+ABOUT_HITS = re.compile(r"Damage|Critical|Multishot|Status Chance|Status Duration|Headshot", re.I)
 RIVENS = {"LotusRifle": "Rifle", "LotusShotgun": "Shotgun", "LotusPistol": "Pistol", "PlayerMeleeWeapon": "Melee"}
+# Weapon arcanes say what they fit only in their names.
+ARCANES = (("Primary", "PRIMARY"), ("Fractalized", "PRIMARY"), ("Shotgun", "Shotgun"), ("Longbow", "Bow"),
+           ("Secondary", "Pistol"), ("Cascadia", "Pistol"), ("Conjunction", "Pistol"), ("Akimbo", "Pistol"),
+           ("Melee", "Melee"), ("Exodia", "Melee"))
 
 
 def unpack(data):
@@ -55,23 +64,55 @@ def plain(line):
     return " ".join(re.sub(r"<\w+>", "", line).split())
 
 
-def read_effect(line):
-    """[stat, amount, only sometimes] for one line of a mod card, or None if it does not change a hit."""
-    text = re.sub(r"<DT_\w+?_COLOR>", "", line).replace("\r", "").strip()
-    condition, _, rest = text.rpartition(":\n")
-    text = " ".join((rest if condition else text).split())
+def read_effects(line):
+    """What a line of a card does to a hit, as [[stat, amount, only sometimes], ...], and the parts not understood."""
+    effects, unread, sometimes = [], [], False
+    for part in re.sub(r"<DT_\w+?_COLOR>", "", line).replace("\r", "").split("\n"):
+        part = " ".join(part.split()).removeprefix("and ")
+        when = WHEN.match(part)
+        if when:
+            sometimes, part = True, part[when.end():]
+        stacks = STACKS.search(part)
+        for clause in CLAUSES.split(STACKS.sub("", part)):
+            found = read_clause(clause.strip(" ."), stacks, sometimes) if clause.strip(" .") else []
+            effects += found or []
+            unread += [clause] if found is None else []
+    return effects, unread
+
+
+def read_clause(text, stacks, sometimes):
+    if text == ONE_SHOT:
+        return [["one_shot", 1, False]]
     faction = FACTION.match(text)
     if faction:
-        return ["vs " + faction[2], round(float(faction[1]) - 1, 4), False]
-    stacks = STACKS.search(text)
-    text = TIMED.sub("", text).strip()
-    found = EFFECT.match(text)
+        return [["vs " + faction[2], round(float(faction[1]) - 1, 4), False]]
+    lasting = TIMED.sub("", text)
+    found = EFFECT.match(lasting)
     if not found:
         return None
-    stat = STATS.get(found[2]) or (found[2] if found[2] in TYPES.values() else None)
-    if not stat:
+    stats = [STATS.get(found[2])] if found[2] in STATS else [STATS.get(name) for name in found[2].split(" and ")]
+    if None in stats:
         return None
-    return [stat, float(found[1]) / 100 * (int(stacks[1]) if stacks else 1), bool(condition or stacks)]
+    amount = float(found[1]) / 100
+    if stacks:  # either how many times, or how much together
+        amount = float(stacks[1]) / 100 if stacks[2] == "%" else amount * float(stacks[1])
+    return [[stat, amount, bool(sometimes or stacks or lasting != text)] for stat in stats]
+
+
+def read_card(name, slot, fits, levels):
+    """One mod or arcane at its highest rank."""
+    lines = levels[-1]["stats"]
+    # Arcanes repeat their permanent effects on lines of their own.
+    single = {line.strip() for line in lines if "\n" not in line}
+    effects, ignored = [], []
+    for line in lines:
+        if "\n" in line:
+            line = "\n".join(part for part in line.replace("\r", "").split("\n") if part.strip() not in single)
+        found, unread = read_effects(line)
+        effects += found
+        if any(map(ABOUT_HITS.search, unread)):
+            ignored.append(plain(line))
+    return {"n": name, "slot": slot, "for": fits, "top": len(levels) - 1, "fx": effects, "no": ignored}
 
 
 def read_mods(upgrades):
@@ -79,21 +120,27 @@ def read_mods(upgrades):
     for r in upgrades:
         if r.get("type") not in ("PRIMARY", "SECONDARY", "MELEE") or not r.get("levelStats"):
             continue
-        path, name = r["uniqueName"], r["name"]
-        if COPIES.search(path) and not any(word in tidy(name) for word in UPGRADED):
+        path, name = r["uniqueName"], tidy(r["name"])
+        if COPIES.search(path) and not any(word in name for word in UPGRADED):
             continue
-        lines = r["levelStats"][-1]["stats"]
-        effects = [e for e in map(read_effect, lines) if e]
-        if effects:
-            ignored = [plain(line) for line in lines if not read_effect(line) and ABOUT_HITS.search(line)]
-            mods[path] = {"n": tidy(name), "slot": r["type"].title(), "for": r.get("compatName") or "",
-                          "top": len(r["levelStats"]) - 1, "fx": effects, "no": ignored}
+        mods[path] = read_card(name, r["type"].title(), r.get("compatName") or "", r["levelStats"])
+        if r.get("isUtility"):
+            mods[path]["exilus"] = 1
     # Some names are used twice. The rank tells those mods apart.
     names = Counter((m["n"], m["slot"]) for m in mods.values())
     for m in mods.values():
         if names[m["n"], m["slot"]] > 1:
             m["n"] += f" (up to rank {m['top']})"
     return mods
+
+
+def read_arcanes(entries):
+    arcanes = {}
+    for r in entries:
+        fits = next((fits for start, fits in ARCANES if r["name"].startswith(start)), None)
+        if fits and r.get("levelStats"):
+            arcanes[r["uniqueName"]] = read_card(tidy(r["name"]), "Arcane", fits, r["levelStats"])
+    return arcanes
 
 
 def read_rivens(upgrades):
@@ -154,7 +201,8 @@ def read_weapons(raw, text):
                 fits.append("Assault Rifle")
         weapons[path] = {"n": name, "slot": slot, "fits": fits, "cc": round(r.get("criticalChance", 0), 4),
                          "cd": round(r.get("criticalMultiplier", 1), 3), "at": attacks,
-                         "om": r.get("omegaAttenuation", 1)}
+                         "om": r.get("omegaAttenuation", 1), "rate": round(r.get("fireRate", 0), 3),
+                         "trigger": r.get("trigger") or ""}
     return weapons
 
 
@@ -163,6 +211,7 @@ class Arsenal:
         self.weapons = data["weapons"]
         self.mods = data["mods"]
         self.rivens = data.get("rivens", {})
+        self.arcanes = data.get("arcanes", {})
 
     def mods_for(self, weapon):
         """Paths of the mods that fit, by name."""
@@ -172,6 +221,14 @@ class Arsenal:
                  and (m["for"] in fits or (m["for"] not in ("Rifle", "Shotgun", "Pistol", "Melee") and
                                            re.search(rf"\b{re.escape(m['for'])}\b", name) and m["for"]))]
         return sorted(found, key=lambda p: self.mods[p]["n"])
+
+    def arcanes_for(self, weapon):
+        return sorted((p for p, a in self.arcanes.items() if a["for"] in weapon["fits"]),
+                      key=lambda p: self.arcanes[p]["n"])
+
+    def card(self, path):
+        """A mod or arcane, or None when it is not known."""
+        return self.mods.get(path) or self.arcanes.get(path)
 
 
 def load():
@@ -189,18 +246,19 @@ def load():
         words, _ = cached(EXPORT + "dict.en.json", "export/dict.en.json", DAY)
         _, body, _ = download(INDEX)
         index = unpack(body).decode()
-        name = next(line for line in index.split() if line.startswith("ExportUpgrades"))
-        version = f"{name} {weapons.stat().st_mtime_ns}"
+        names = [next(line for line in index.split() if line.startswith(start)) for start in PARTS]
+        version = f"{names} {weapons.stat().st_mtime_ns}"
         if old and old["version"] == version:
             return Arsenal(old)
-        _, body, _ = download(MANIFEST + name)
-        upgrades = json.loads(body.decode("utf-8", "replace"), strict=False)["ExportUpgrades"]
+        upgrades, arcanes = (json.loads(download(MANIFEST + name)[1].decode("utf-8", "replace"), strict=False)[part]
+                             for name, part in zip(names, PARTS))
     except (Offline, StopIteration, lzma.LZMAError, ValueError, KeyError) as error:
         if old:
             return Arsenal(old)
         raise Offline(str(error)) from None
     text = json.loads(words.read_bytes())
     data = {"format": FORMAT, "version": version, "mods": read_mods(upgrades),
+            "arcanes": read_arcanes(arcanes),
             "rivens": read_rivens(json.loads(values.read_bytes())),
             "weapons": read_weapons(json.loads(weapons.read_bytes()), text)}
     write_file(condensed, json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode())

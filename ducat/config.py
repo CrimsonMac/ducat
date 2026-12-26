@@ -20,6 +20,7 @@ DEFAULTS = {
     "notify_fissures": False,
     "ticked": {},  # checklist entries ticked by hand: {name: when the tick expires}
     "hidden_tasks": [],
+    "modded_weapons": False,  # the damage calculator lists only weapons with mods on them
     "builds": {},  # what was last entered in the damage calculator, by weapon
 }
 
