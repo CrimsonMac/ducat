@@ -1,3 +1,4 @@
+import os
 import tempfile
 import threading
 import unittest
@@ -25,7 +26,9 @@ class WriteTest(unittest.TestCase):
                 t.join()
             self.assertEqual(errors, [])
             self.assertEqual(len(set(path.read_bytes())), 1)
-            self.assertEqual((len(list(path.parent.iterdir())), path.stat().st_mode & 0o777), (1, 0o600))
+            self.assertEqual(len(list(path.parent.iterdir())), 1)
+            if os.name != "nt":
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
 
 if __name__ == "__main__":

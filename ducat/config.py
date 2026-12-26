@@ -28,7 +28,7 @@ class Config:
         self.path = path or CONFIG_DIR / "config.json"
         self.values = copy.deepcopy(DEFAULTS)
         try:
-            stored = json.loads(self.path.read_text())
+            stored = json.loads(self.path.read_text("utf-8"))
             self.values.update({k: v for k, v in stored.items() if k in DEFAULTS
                                 and (DEFAULTS[k] is None or type(v) is type(DEFAULTS[k]))})
         except (OSError, ValueError, AttributeError):

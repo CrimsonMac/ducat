@@ -8,8 +8,8 @@ from PyQt6.QtWidgets import (
     QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QGroupBox, QHBoxLayout, QLineEdit, QPushButton, QSpinBox,
     QVBoxLayout)
 
-from .. import autostart
-from ..game.locate import find_log
+from .. import system
+from ..game.watch import find_log
 from .files import LOGS
 from .widgets import label, tint
 
@@ -82,7 +82,7 @@ class SettingsDialog(QDialog):
         group = self._group(box, "General")
         self._check(group, "Keep running in the system tray when the window is closed", config["keep_in_tray"],
                     lambda on: config.__setitem__("keep_in_tray", on), "Missions are recorded while Ducat runs.")
-        self._check(group, "Start when I log in", autostart.enabled(), autostart.set_enabled)
+        self._check(group, "Start when I log in", system.autostart_enabled(), system.set_autostart)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         refresh = buttons.addButton("Update item data", QDialogButtonBox.ButtonRole.ActionRole)

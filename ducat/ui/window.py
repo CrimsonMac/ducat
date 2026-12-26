@@ -18,7 +18,7 @@ from .widgets import label, tint
 
 TICK = 30_000
 MESSAGE = 8_000
-ABOUT = """<b>{name} {version}</b><br>A Warframe companion for Linux.<br><br>
+ABOUT = """<b>{name} {version}</b><br>A lightweight Warframe companion.<br><br>
 Free software under the GPL, version 3. Not affiliated with Digital Extremes.<br>
 Prices come from warframe.market, item data from Warframe's public export."""
 

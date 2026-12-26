@@ -6,17 +6,19 @@ Ducat looks for that document once per download, in the game's private data
 memory, and keeps only the parts it shows. It opens the memory read-only, never
 looks for login data, and sends nothing anywhere.
 
-Runs as its own short process (`python -m ducat.game.memory`), so the buffers it
+Runs as its own short process (`ducat --read-inventory`), so the buffers it
 needs are gone as soon as it is done.
 """
 
 import argparse
 import json
-import os
 import re
 import sys
 import time
 
+from ..system import Memory, lower_priority
+
+READ = "--read-inventory"  # what the program is started with to do this
 MARKER = b'"SubscribedToEmails"'
 CHUNK = 32 << 20
 BEFORE = 1 << 20
@@ -35,52 +37,26 @@ class ReadError(Exception):
     """Something the user can be told about; the first argument is a short code."""
 
 
-def data_regions(maps):
-    """Private writable memory that belongs to no file, joined where it touches."""
-    regions = []
-    for line in maps:
-        fields = line.split(None, 5)
-        if not fields[1].startswith("rw") or fields[1][3] != "p" or fields[4] != "0":
-            continue
-        if len(fields) > 5 and fields[5].startswith("[") and "heap" not in fields[5] and "anon" not in fields[5]:
-            continue
-        start, end = (int(x, 16) for x in fields[0].split("-"))
-        if regions and regions[-1][1] == start:
-            regions[-1][1] = end
-        else:
-            regions.append([start, end])
-    return regions
-
-
-def read(fd, address, length):
+def read(memory, address, length):
     """Memory at an address, as far as it is readable."""
-    parts = []
-    while length > 0:
-        try:
-            part = os.pread(fd, min(length, CHUNK), address)
-        except OSError:
+    data, filled = bytearray(length), 0
+    while filled < length:
+        with memoryview(data)[filled:filled + CHUNK] as view:
+            count = memory.read_into(view, address + filled)
+        if not count:
             break
-        if not part:
-            break
-        parts.append(part)
-        address += len(part)
-        length -= len(part)
-    return b"".join(parts)
+        filled += count
+    return bytes(data[:filled])
 
 
-def find_markers(fd, regions):
+def find_markers(memory):
     buffer = bytearray(CHUNK + len(MARKER))
     keep = len(MARKER) - 1
-    for start, end in regions:
+    for start, end in memory.regions:
         address, carried = start, 0
         while address < end:
-            view = memoryview(buffer)[carried:carried + min(CHUNK, end - address)]
-            try:
-                count = os.preadv(fd, [view], address)
-            except OSError:
-                count = 0
-            finally:
-                view.release()
+            with memoryview(buffer)[carried:carried + min(CHUNK, end - address)] as view:
+                count = memory.read_into(view, address)
             if not count:
                 # An unreadable page: carry on behind it.
                 address, carried = address + 4096, 0
@@ -243,20 +219,18 @@ def trim(document):
 def read_inventory(pid, size=0):
     """The newest complete inventory in the game's memory."""
     try:
-        with open(f"/proc/{pid}/maps") as f:
-            regions = data_regions(f)
-        fd = os.open(f"/proc/{pid}/mem", os.O_RDONLY)
+        memory = Memory(pid)
     except PermissionError:
         raise ReadError("permission") from None
     except OSError:
         raise ReadError("closed") from None
     best = None
     try:
-        for address in find_markers(fd, regions):
-            region = next(r for r in regions if r[0] <= address < r[1])
+        for address in find_markers(memory):
+            region = next(r for r in memory.regions if r[0] <= address < r[1])
             first = max(region[0], address - BEFORE)
             last = min(region[1], address + (size or DEFAULT_SIZE) + SLACK)
-            data = read(fd, first, last - first)
+            data = read(memory, first, last - first)
             document, length = parse_document(data, address - first)
             if not isinstance(document, dict) or not all(document.get(k) for k in REQUIRED):
                 continue
@@ -267,7 +241,7 @@ def read_inventory(pid, size=0):
             if exact:
                 break
     finally:
-        os.close(fd)
+        memory.close()
     if best is None:
         raise ReadError("not-found")
     result = trim(best[1])
@@ -280,15 +254,14 @@ def main(argv=None):
     parser.add_argument("pid", type=int)
     parser.add_argument("--size", type=int, default=0)
     args = parser.parse_args(argv)
-    os.nice(10)
+    lower_priority()
     began = time.monotonic()
     try:
         result = read_inventory(args.pid, args.size)
     except ReadError as error:
         result = {"error": error.args[0]}
     result["took"] = round(time.monotonic() - began, 2)
-    json.dump(result, sys.stdout, separators=(",", ":"))
+    # Not sys.stdout: the Windows build has none, though the pipe behind it is there.
+    with open(1, "wb", closefd=False) as out:
+        out.write(json.dumps(result, separators=(",", ":")).encode())
 
-
-if __name__ == "__main__":
-    main()

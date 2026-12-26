@@ -9,7 +9,8 @@ from ducat.game import memory
 # process of this user read it, as Steam's container does for the real game.
 HOLDER = """
 import ctypes, sys
-ctypes.CDLL(None).prctl(0x59616d61, ctypes.c_ulong(-1), 0, 0, 0)
+if sys.platform != "win32":
+    ctypes.CDLL(None).prctl(0x59616d61, ctypes.c_ulong(-1), 0, 0, 0)
 blobs = [bytearray(b) for b in sys.stdin.buffer.read().split(b"\\0SPLIT\\0")]
 keep = [bytearray(3 << 20) + b + bytearray(3 << 20) for b in blobs]
 print("ready", flush=True)

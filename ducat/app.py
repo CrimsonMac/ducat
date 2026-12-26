@@ -3,6 +3,7 @@
 import argparse
 import signal
 import sys
+import time
 import traceback
 
 from PyQt6.QtCore import QLocale, Qt
@@ -25,6 +26,14 @@ def tell_running(message):
     socket.waitForBytesWritten(300)
     socket.disconnectFromServer()
     return True
+
+
+def quit_running():
+    """Close the copy that is running and wait until it has saved everything."""
+    for _ in range(50):
+        if not tell_running(b"quit"):
+            return
+        time.sleep(0.2)
 
 
 def import_logs(paths):
@@ -75,16 +84,25 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="ducat", description="A lightweight Warframe companion.")
     parser.add_argument("--hidden", action="store_true", help="start in the system tray")
     parser.add_argument("--import-logs", nargs="+", metavar="EE.log", help="add missions from saved logs and exit")
+    parser.add_argument("--quit", action="store_true", help="close the running copy")
     parser.add_argument("--version", action="version", version=f"{APP_NAME} {__version__}")
     args = parser.parse_args(argv)
     if args.import_logs:
         import_logs(args.import_logs)
         return 0
 
+    if args.quit:
+        quit_running()
+        return 0
+
     # Without a hook of its own, PyQt ends the program at the first error in a handler.
     sys.excepthook = lambda *error: traceback.print_exception(*error)
     # Numbers the same way everywhere: Ducat is in English, whatever the system language.
     QLocale.setDefault(QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
+    if sys.platform == "win32":
+        # Otherwise the taskbar groups the window with every other Python program.
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
     app = QApplication(sys.argv[:1])
     app.setApplicationName(APP_NAME)
     app.setDesktopFileName(APP_ID)
@@ -108,8 +126,11 @@ def main(argv=None):
         socket = server.nextPendingConnection()
 
         def finished():
-            if bytes(socket.readAll()) == b"missions":
+            message = bytes(socket.readAll())
+            if message == b"missions":
                 controller.missions_changed.emit()
+            elif message == b"quit":
+                QApplication.quit()
             else:
                 tray.open()
             socket.deleteLater()

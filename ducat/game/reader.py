@@ -7,7 +7,8 @@ from pathlib import Path
 
 from PyQt6.QtCore import QObject, QProcess, QTimer, pyqtSignal
 
-from .locate import find_game
+from ..system import find_game
+from .memory import READ
 
 DELAYS = (500, 4000, 15000)  # the log can be a few seconds behind the game
 RECENT = 60  # seconds
@@ -56,11 +57,12 @@ class InventoryReader(QObject):
             return
         self.busy, self._current = True, self._sync
         process = QProcess(self)
-        process.setWorkingDirectory(str(Path(__file__).resolve().parents[2]))
         process.finished.connect(lambda *_: self._done(process))
         process.errorOccurred.connect(
             lambda error: self._done(process) if error == QProcess.ProcessError.FailedToStart else None)
-        process.start(sys.executable, ["-m", "ducat.game.memory", str(pid), "--size", str(self._sync.size)])
+        # The Windows build is one program; from source it is Python that has to be started.
+        start = [] if getattr(sys, "frozen", False) else [str(Path(__file__).parents[2] / "bin" / "ducat")]
+        process.start(sys.executable, [*start, READ, str(pid), "--size", str(self._sync.size)])
         self.changed.emit()
 
     def _done(self, process):

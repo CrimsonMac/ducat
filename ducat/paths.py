@@ -1,18 +1,25 @@
-"""Where Ducat keeps its files (XDG directories)."""
+"""Ducat's own files."""
 
 import os
 import tempfile
+import time
 from pathlib import Path
 
+from .system import CACHE_DIR, CONFIG_DIR, DATA_DIR  # noqa: F401
 
-def _xdg(variable, fallback):
-    return Path(os.environ.get(variable) or Path.home() / fallback) / "ducat"
-
-
-CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config")
-DATA_DIR = _xdg("XDG_DATA_HOME", ".local/share")
-CACHE_DIR = _xdg("XDG_CACHE_HOME", ".cache")
 RES_DIR = Path(__file__).parent / "resources"
+ATTEMPTS = 20
+
+
+def _replace(new, old):
+    """Windows refuses while another program, like a virus scanner, has the file open for a moment."""
+    for left in reversed(range(ATTEMPTS)):
+        try:
+            return os.replace(new, old)
+        except PermissionError:
+            if os.name != "nt" or not left:
+                raise
+            time.sleep(0.02)
 
 
 def write_file(path, data):
@@ -25,7 +32,7 @@ def write_file(path, data):
     try:
         with os.fdopen(fd, "wb") as out:
             out.write(data)
-        os.replace(tmp, path)
+        _replace(tmp, path)
     except BaseException:
         os.unlink(tmp)
         raise

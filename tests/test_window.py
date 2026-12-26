@@ -51,7 +51,7 @@ class WindowTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
         self.log = self.folder / "EE.log"
-        self.log.write_text("\n".join(LINES) + "\n")
+        self.log.write_text("\n".join(LINES) + "\n", "utf-8", newline="\n")
         self.errors = []
         for target, name, value in (
                 (controller_module, "DATA_DIR", self.folder), (history, "DATA_DIR", self.folder),
@@ -132,7 +132,7 @@ class WindowTest(unittest.TestCase):
         self.window.show_page("log")
         self.spin(lambda: page.book)
         before = page.lines.rowCount()
-        with self.log.open("a") as f:
+        with self.log.open("a", encoding="utf-8", newline="\n") as f:
             f.write("12.000 Script [Info]: EndOfMatch.lua: Mission Failed\n")
         self.spin(lambda: page.lines.rowCount() == before + 1)
         page.search.setText("mission failed")
@@ -143,9 +143,9 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(page.lines.rowCount(), len(page.book))
         self.assertEqual(page.table.currentIndex().row(), len(page.book) - 1)
         # A new launch empties the log, then replaces it.
-        self.log.write_text("")
+        self.log.write_text("", "utf-8", newline="\n")
         self.spin(lambda: page.book is not None and not len(page.book))
-        self.log.write_text("1.000 Sys [Info]: Logged in Other\n")
+        self.log.write_text("1.000 Sys [Info]: Logged in Other\n", "utf-8", newline="\n")
         self.spin(lambda: page.book and len(page.book) == 1)
         self.assertEqual(self.errors, [])
 
@@ -206,8 +206,8 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(self.errors, [])
 
     def test_kept_logs_on_the_log_page(self):
-        first = self.log.read_text()
-        self.log.write_text("\n".join(LINES[:-1]).replace("11:11:39", "12:22:22") + "\n")
+        first = self.log.read_text("utf-8")
+        self.log.write_text("\n".join(LINES[:-1]).replace("11:11:39", "12:22:22") + "\n", "utf-8", newline="\n")
         self.spin(lambda: len(self.controller.kept_logs()) == 1)
         self.window.show_page("log")
         page = self.window.pages["log"]
@@ -216,12 +216,12 @@ class WindowTest(unittest.TestCase):
         self.spin(lambda: page.book)
         self.assertEqual(page.book.lines[0].decode(), LINES[0])
         copy = self.controller.save_log_copy(self.folder / "Downloads", source=page.opened_file)
-        self.assertEqual((copy.read_text(), copy.suffixes), (first, [".log"]))
+        self.assertEqual((copy.read_text("utf-8"), copy.suffixes), (first, [".log"]))
         page.which.setCurrentIndex(0)
         self.spin(lambda: page.book and page.opened_file is None)
         self.controller.set_keep_logs(False)
         lines = len(page.book)
-        with self.log.open("a") as f:
+        with self.log.open("a", encoding="utf-8", newline="\n") as f:
             f.write("12.000 Sys [Info]: not kept\n")
         self.spin(lambda: len(page.book) == lines + 1)
         self.controller.set_keep_logs(True)  # turned on in the middle of a session

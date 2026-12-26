@@ -1,6 +1,6 @@
-"""Ducat, a lightweight Warframe companion for Linux."""
+"""Ducat, a lightweight Warframe companion."""
 
 APP_NAME = "Ducat"
 APP_ID = "io.github.crimsonmac.Ducat"
-__version__ = "0.3.2"
+__version__ = "0.4.0"
 USER_AGENT = f"Ducat/{__version__}"

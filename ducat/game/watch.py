@@ -4,10 +4,20 @@ from pathlib import Path
 
 from PyQt6.QtCore import QFileSystemWatcher, QObject, QTimer, pyqtSignal
 
-from .locate import find_log
+from ..system import WATCH_BY_TIME, find_logs
 from .log import LogParser, LogTail
 
 SETTLE = 400  # the game writes in bursts
+LOOK = 2000  # where changes are not reported
+
+
+def find_log(chosen=""):
+    """The chosen EE.log, or the one written most recently. None when there is none."""
+    if chosen:
+        path = Path(chosen).expanduser()
+        return path if path.is_file() else None
+    logs = [log for log in find_logs() if log.is_file()]
+    return max(logs, key=lambda log: log.stat().st_mtime, default=None)
 
 
 class LogWatcher(QObject):
@@ -19,6 +29,7 @@ class LogWatcher(QObject):
         super().__init__(parent)
         self.path = None
         self.parser = LogParser()
+        self._empty = False
         self._files = QFileSystemWatcher(self)
         self._files.fileChanged.connect(self._wake)
         self._files.directoryChanged.connect(self._wake)
@@ -26,6 +37,9 @@ class LogWatcher(QObject):
         self._settle.setSingleShot(True)
         self._settle.setInterval(SETTLE)
         self._settle.timeout.connect(self._read)
+        self._look = QTimer(self)
+        self._look.setInterval(LOOK)
+        self._look.timeout.connect(self._read)
 
     def open(self, chosen=""):
         """Follow the chosen log, or the one the game used last."""
@@ -39,6 +53,10 @@ class LogWatcher(QObject):
             # The folder too: a new launch may replace the file.
             self._files.addPaths([str(self.path), str(Path(self.path).parent)])
             self._read()
+            if WATCH_BY_TIME:
+                self._look.start()
+        else:
+            self._look.stop()
         return self.path
 
     def _wake(self):
@@ -54,4 +72,7 @@ class LogWatcher(QObject):
         found = [event for line in self._tail.split(data) for event in self.parser.feed(line)]
         if found:
             self.events.emit(found)
-        self.grew.emit()
+        # A log that was emptied is worth telling once.
+        if data or self._tail.restarted and not self._empty:
+            self.grew.emit()
+        self._empty = not data and (self._tail.restarted or self._empty)

@@ -57,7 +57,8 @@ class KeeperTest(unittest.TestCase):
         made.stop()
         self.assertEqual(self.kept(), [FIRST + b"2.0 Sys [Info]: two\n"])
         self.assertRegex(made.path.name, r"^EE-2026-12-24_\d\d-11-38\.log\.gz$")
-        self.assertEqual(made.path.stat().st_mode & 0o777, 0o600)
+        if os.name != "nt":
+            self.assertEqual(made.path.stat().st_mode & 0o777, 0o600)
 
     def test_starting_again_adds_only_what_is_new(self):
         for data in (FIRST, FIRST + b"2.0 more\n", FIRST + b"2.0 more\n"):

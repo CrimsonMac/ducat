@@ -29,7 +29,7 @@ def color(name):
 
 def icon(name):
     """One of Ducat's own line icons, in the text colour of the desktop theme."""
-    drawing = (RES_DIR / "icons" / f"{name}.svg").read_text()
+    drawing = (RES_DIR / "icons" / f"{name}.svg").read_text("utf-8")
     result = QIcon()
     for mode, role in ((QIcon.Mode.Normal, QPalette.ColorRole.WindowText),
                        (QIcon.Mode.Selected, QPalette.ColorRole.HighlightedText)):

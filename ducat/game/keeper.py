@@ -18,6 +18,7 @@ from .log import LogParser, read_log
 NAME = "EE-%Y-%m-%d_%H-%M-%S"
 KEPT = re.compile(r"(EE-\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d)\.log\.gz")
 BATCH = 1 << 20
+BINARY = getattr(os, "O_BINARY", 0)  # Windows would change the line endings
 WAIT = 60_000
 HEAD = 1 << 16  # bytes in which the start of the session is written
 
@@ -53,7 +54,7 @@ def store(path, data, whole):
             mode = "wb"
     if data:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with open(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600), mode) as f:
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | BINARY, 0o600), mode) as f:
             if mode == "wb":
                 f.truncate()
             f.write(gzip.compress(data, 6))

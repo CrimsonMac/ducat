@@ -35,7 +35,7 @@ class ControllerTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.data = Path(folder.name)
         self.log = self.data / "EE.log"
-        self.log.write_text(HEADER + "\n")
+        self.log.write_text(HEADER + "\n", "utf-8", newline="\n")
         self.config = {**DEFAULTS, "read_inventory": True, "log_path": str(self.log)}
         for target, name, value in ((module, "DATA_DIR", self.data), (history, "DATA_DIR", self.data),
                                     (watch, "SETTLE", 20), (reader, "DELAYS", (20, 40, 60)),
@@ -54,7 +54,7 @@ class ControllerTest(unittest.TestCase):
         return controller
 
     def sync(self, size, second):
-        with self.log.open("a") as f:
+        with self.log.open("a", encoding="utf-8", newline="\n") as f:
             f.write(f"{second} Sys [Info]: OnInventoryResults, body size={size}\n")
 
     def wait(self, condition, seconds=3):
@@ -71,7 +71,8 @@ class ControllerTest(unittest.TestCase):
         self.sync(len(blob), 13.5)
         self.wait(lambda: controller.snapshot)
         self.assertEqual(controller.snapshot["stacks"]["/Lotus/Relic"], 12)
-        self.assertEqual((self.data / "inventory.json").stat().st_mode & 0o777, 0o600)
+        if os.name != "nt":
+            self.assertEqual((self.data / "inventory.json").stat().st_mode & 0o777, 0o600)
         self.assertEqual(controller.reader.problem, "")
 
     def test_nothing_is_read_without_consent(self):
@@ -102,13 +103,13 @@ class ControllerTest(unittest.TestCase):
 
     def test_a_launch_that_empties_the_log_first(self):
         controller = self.make(None)
-        first = self.log.read_text()
+        first = self.log.read_text("utf-8")
         grew = []
         controller.watcher.grew.connect(lambda: grew.append(1))
-        self.log.write_text("")
+        self.log.write_text("", "utf-8", newline="\n")
         self.wait(lambda: grew)
         later = first.replace("11:11:39", "20:00:00")
-        self.log.write_text(later)
+        self.log.write_text(later, "utf-8", newline="\n")
         self.wait(lambda: len(controller.kept_logs()) == 1)
         self.assertEqual(module.read_log(controller.kept_logs()[0].path).decode(), first)
         self.wait(lambda: controller.keeper.path.exists())
@@ -117,7 +118,7 @@ class ControllerTest(unittest.TestCase):
     def test_importing_saved_logs(self):
         controller, results = self.make(None), []
         saved = self.data / "old.log"
-        saved.write_text(HEADER + "\n" + MISSION)
+        saved.write_text(HEADER + "\n" + MISSION, "utf-8", newline="\n")
         for _ in range(2):
             controller.import_logs([saved], lambda *result: results.append(result))
             count = len(results)

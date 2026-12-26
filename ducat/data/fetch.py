@@ -47,7 +47,7 @@ def cached(url, name, max_age):
         return path, False
     headers = {}
     if exists and tag_path.exists():
-        headers["If-None-Match"] = tag_path.read_text()
+        headers["If-None-Match"] = tag_path.read_text("utf-8")
     try:
         status, body, reply = download(url, headers)
         if status == 404:
@@ -63,5 +63,5 @@ def cached(url, name, max_age):
         return path, False
     write_file(path, body)
     if reply.get("ETag"):
-        tag_path.write_text(reply["ETag"])
+        tag_path.write_text(reply["ETag"], "utf-8")
     return path, True

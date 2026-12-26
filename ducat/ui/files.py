@@ -2,30 +2,19 @@
 
 from pathlib import Path
 
-from PyQt6.QtCore import QMetaType, QUrl
+from PyQt6.QtCore import QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import QMessageBox
+
+from .. import system
 
 LOGS = "Warframe logs (*.log *.log.gz);;All files (*)"
 
 
 def show_in_folder(path):
     """Open the file manager with the file selected, or just its folder."""
-    try:
-        from PyQt6.QtDBus import QDBusArgument, QDBusConnection, QDBusMessage
-        bus = QDBusConnection.sessionBus()  # first: this also registers the type used below
-        call = QDBusMessage.createMethodCall("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
-                                             "org.freedesktop.FileManager1", "ShowItems")
-        # A plain list would go out as a list of variants, which file managers refuse.
-        files = QDBusArgument()
-        files.add([QUrl.fromLocalFile(str(path)).toString()], QMetaType.Type.QStringList.value)
-        call.setArguments([files, ""])
-        reply = bus.call(call, timeout=3000)
-        if reply.type() != QDBusMessage.MessageType.ErrorMessage:
-            return
-    except ImportError:
-        pass
-    QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
+    if not system.show_in_folder(path):
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
 
 
 def save_log(controller, parent, source=None):
