@@ -168,12 +168,12 @@ def stances_for(weapon, stances):
             if fits.casefold().replace("staves", "staff").rstrip("s") in kinds}
 
 
-def perk_bonuses(tiers, chosen, incarnon):
+def perk_bonuses(tiers, chosen, incarnon, charge=False):
     """Bonuses of the evolutions in use. `chosen`: number of the perk in each tier, from 1; 0 for none."""
     found = []
     for perks, number in zip(tiers, chosen):
         if 0 < number <= len(perks):
             perk = perks[number - 1]
             found += [Bonus(stat, amount, sometimes, perk["n"]) for stat, amount, sometimes, form in perk["fx"]
-                      if form == "both" or (form == "incarnon") == incarnon]
+                      if form == "both" or form == ("incarnon" if incarnon else "normal") or charge and form == "charge"]
     return found

@@ -571,7 +571,7 @@ class DamagePage(Page):
         for mode in modes_of(weapon, self.arsenal.armory, stance):
             form = mode.incarnon or weapon["slot"] == "Melee" and self.transformed.isChecked()
             found.append((mode, Setup(
-                mode.parts, mods + perk_bonuses(tiers, chosen, form), mode.timing, mode.kind, mode.stance,
+                mode.parts, mods + perk_bonuses(tiers, chosen, form, "charge" in mode.name), mode.timing, mode.kind, mode.stance,
                 self.stacked.isChecked(), self.combo.value(), self.statuses.value(), self.roar.value() / 100,
                 self.extra.value() / 100, self.times.value())))
         return found
@@ -825,6 +825,7 @@ class DamagePage(Page):
             d.line("Choose the evolutions of this weapon to have them counted. Ducat fills them in by itself after the "
                    "game's next inventory download.")
         idle = [name for name, card in chosen if card and not card["fx"] and not card["no"] and card.get("set") not in SETS]
+        idle += [perk["n"] for perk in perks if not perk["fx"] and not perk.get("no")]
         if idle:
             d.section("No effect on damage")
             d.line(", ".join(idle))

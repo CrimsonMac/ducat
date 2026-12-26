@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field, replace
 
 from .damage import (
-    BASIC, OTHER_KINDS, PHYSICAL, Bonus, State, calculate, one_shot, per_second, special_shots, worn_down)
+    BASIC, OTHER_KINDS, PHYSICAL, Bonus, State, calculate, finishing, one_shot, per_second, special_shots, worn_down)
 from .enemies import BANES
 
 ELEMENTS = (*PHYSICAL, *BASIC, *sorted(OTHER_KINDS))
@@ -36,12 +36,15 @@ WORDS = {
     "crit_from_status": "of the status chance as base critical chance", "status_from_crit": "of the critical chance as base "
     "status chance", "low_crit_damage": "base critical damage while the chance is low", "no_body_crits": "no crits on the body",
     "crit_damage_times": "critical damage, multiplied", "fire_rate_times": "fire rate, multiplied",
+    "low_health": "damage below half health", "low_health_own": "damage below half health",
+    "low_health_times": "damage below half health", "few_statuses_crit": "critical damage below 3 status types",
+    "slide_base_crit": "base critical damage on slides", "extra_shots_flat": "base damage for the shots multishot adds",
     "extra_shots": "damage of the shots multishot adds", "last_burst": "multishot on the last burst",
     "last_shot_multishot": "multishot on the last shot", "slash_always_on_impact": "chance to bleed on Impact",
     "strip_per_puncture": "armor for each stack of Puncture", "impact_to_puncture": "Impact turned into Puncture",
 }
 FLAT = ("base_damage", "base_multishot", "magazine_flat", "empowered", "armor_per_hit", "base_crit_damage", "crit_damage_flat",
-        "multishot_flat", "base_magazine", "low_crit_damage", "last_burst", "last_shot_multishot")
+        "multishot_flat", "few_statuses_crit", "slide_base_crit", "extra_shots_flat", "base_magazine", "low_crit_damage", "last_burst", "last_shot_multishot")
 SWITCHES = ("one_shot", "fixed_rate", "no_body_crits", "impact_to_puncture")
 
 
@@ -106,13 +109,18 @@ def notes(setup, enemy, result):
         f"armor lets {percent(worn.through)} through" if worn.through > result.through + 0.01 else "",
         f"Puncture +{worn.crit_chance * 100:.0f} points of critical chance" if worn.crit_chance > 0.01 else "",
         f"Cold +{worn.crit_damage:.1f} critical damage" if worn.crit_damage > 0.05 else "")))
-    out["Bonus for status types"] = f"{worn.kinds + setup.statuses:.1f} types on it at any time"
+    out["Bonus for status types"] = f"{worn.kinds:.1f} types on it on average"
+    if not sheet.part.own_per_status and sheet.status_share < 0.99:
+        out["Bonus for status types"] += f", counts for {percent(sheet.status_share)} of the base damage"
+    out["Below half health"] = f"×{sheet.finishing:.2f} for the second half of its health"
     if fire.rate and fire.share < 1:
         out["Time lost reloading"] = f"{fire.reload:.1f} s after {fire.shots:,.0f} shots"
     return out
 
 
 def lines(setup, *stats):
+    if not setup.timing.bow:
+        stats = [stat for stat in stats if stat != "fire_rate_bow"]
     return [(b.source or "Other", worded(b) + (", at full stacks" if b.sometimes else "")) for b in setup.active(*stats) if b.amount]
 
 
@@ -133,11 +141,12 @@ def factors(setup, enemy, result):
                                  "crit_per_combo", "slide_crit" if setup.kind == "slide" else "", "weak_crit", "crit_flat",
                                  "crit_times", "enervate", "crit_up", "base_crit_damage", "crit_damage", "crit_damage_flat",
                                  "puncture_crit", "duplicate", "non_crit", "crit_from_status", "low_crit_damage",
-                                 "crit_damage_times", "no_body_crits")),
+                                 "crit_damage_times", "no_body_crits", "few_statuses_crit",
+                                 "slide_base_crit" if setup.kind == "slide" else "")),
         ("Weak point", lambda s, w: s.place(w), ("weak_point", "headshot", "body")),
         ("Kind of attack", lambda s, w: s.slot, ("slam", "throw", "finisher")),
         ("Faction bonus", lambda s, w: s.faction, ("vs " + BANES.get(enemy.faction, "-"),)),
-        ("Other multipliers", lambda s, w: s.other, ("times", "extra_shots")),
+        ("Other multipliers", lambda s, w: s.other, ("times", "extra_shots", "extra_shots_flat")),
         ("Enemy weaknesses", lambda s, w: s.resisted() / sum(s.types.values()) if s.types else 0, ()),
         ("Enemy armor", lambda s, w: result.through, ()),
     ]
@@ -160,7 +169,7 @@ def factors(setup, enemy, result):
     found[0].lines.insert(0, ("Its own", f"{round(own, 1):,g} damage"
                               + (f", ×{setup.stance:.2f} on average in this combo" if setup.stance != 1 else "")))
 
-    more = {name: [] for name in ("status", "worn", "each", "special", "rate", "reload")}
+    more = {name: [] for name in ("status", "worn", "each", "special", "finish", "rate", "reload")}
     for w in spots:
         worn = worn_down(result, w)
         alone = replace(worn, kinds=0, cold=0)
@@ -169,6 +178,7 @@ def factors(setup, enemy, result):
         more["worn"].append(weakened / shot if shot else 1)
         more["each"].append(full / weakened if weakened else 1)
         more["special"].append(special_shots(result))
+        more["finish"].append(finishing(result))
         more["rate"].append(result.fire.rate)
         more["reload"].append(result.fire.share)
     causes = ("status_chance", "status_per_combo", "status_flat", "status_times", "base_status", "status_time",
@@ -178,6 +188,7 @@ def factors(setup, enemy, result):
     for key, name, stats in (("status", "Status damage", causes), ("worn", "Enemy weakened by status", ()),
                              ("each", "Bonus for status types", ("per_status", "per_cold")),
                              ("special", "First and last shot", ("first_shot", "last_shot", "last_burst", "last_shot_multishot")),
+                             ("finish", "Below half health", ("low_health", "low_health_own", "low_health_times")),
                              ("rate", "Shots a second", ("fire_rate", "fire_rate_bow", "fixed_rate", "fire_rate_times", "wind_up")),
                              ("reload", "Time lost reloading", ("reload_speed", "base_magazine", "magazine", "magazine_flat",
                                                        "ammo_efficiency"))):
@@ -198,7 +209,7 @@ def output(setup, enemy, toughness, weak=False):
     result = calculate(setup, enemy, toughness)
     if result.fire.rate:
         return per_second(result, weak)
-    return one_shot(result, State(through=result.through), weak)
+    return one_shot(result, State(through=result.through, kinds=setup.statuses), weak) * finishing(result)
 
 
 def worth(setup, enemy, toughness, weak=False):

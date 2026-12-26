@@ -11,7 +11,7 @@ import random
 from collections import deque
 from dataclasses import dataclass
 
-from .damage import (BLAST, HEAT_STRIP, LASTS, RAMP, SECONDS, STACKS, TICKS, cold, corrosive, viral)
+from .damage import (BLAST, FEW, HEAT_STRIP, LASTS, RAMP, SECONDS, STACKS, TICKS, cold, corrosive, viral)
 from .enemies import armor_lets_through
 
 LIMIT = 120.0  # seconds; longer fights are given up
@@ -102,7 +102,8 @@ class Bullet:
         self.empowered = {kind: (sheet.empowered * sheet.faction * weakness.get(kind, 1), sheet.empowered * sheet.faction)
                           for kind in (*self.kinds, "Slash", "Magnetic", *dict(self.forced))} if sheet.empowered else {}
         self.wait, self.repeats = sheet.part.delay, sheet.repeats
-        self.changes = bool(sheet.per_status or sheet.per_cold)
+        self.changes = bool(sheet.per_status or sheet.per_cold or sheet.few_statuses)
+        self.first_hit = sheet.first_hit and (sheet.first_hit[1 if weak else 0], sheet.first_hit[2])
         self.time = sheet.time
         self.sunder = sheet.sunder / sheet.enemy.armor if sheet.enemy.armor else 0
 
@@ -111,6 +112,7 @@ class Fight:
     def __init__(self, bullets, toughness, roll, statuses=0):
         self.bullets, self.roll = bullets, roll
         self.health, self.shields = toughness.health, toughness.shields
+        self.half, self.whole = toughness.health / 2, True
         self.armor, self.overguard = toughness.armor, toughness.overguard
         self.stacks = {kind: deque() for kind in STACKS}
         self.until = {}  # {status effect: when the last one ends}
@@ -125,6 +127,7 @@ class Fight:
 
     def hurt(self, source, plain, toxin, bleed, neutral, now, weak=False):
         """Damage before armor and what amplifies it. Goes through Overguard, then shields, then health."""
+        self.whole = False
         if self.overguard > 0:
             dealt = neutral * self.magnetic
             if dealt <= self.overguard:
@@ -261,21 +264,27 @@ class Fight:
             if bullet.changes:
                 bonus = sheet.per_status * kinds + sheet.per_cold * count
                 more *= 1 + sheet.status_share * bonus / (1 if sheet.part.own_per_status else sheet.damage or 1)
+            if self.health < self.half:
+                more *= sheet.finishing
             likely = bullet.chance + (0 if bullet.area else chance)
-            step = (bullet.crit + (0 if bullet.area else damage)) * bullet.double - 1
+            cold_or_few = (0 if bullet.area else damage) + (sheet.few_statuses if kinds < FEW else 0)
+            step = (bullet.crit + cold_or_few) * bullet.double - 1
             number = bullet.whole + (roll() < bullet.extra)
             merged = 1
             if sheet.part.beam:  # one roll and one hit for all beams
                 number, merged = min(1, number), number
             while number > 0:
                 number -= 1
-                tier = int(likely)
-                tier += roll() < likely - tier
+                chance_now, step_now = likely, step
+                if self.whole and bullet.first_hit:
+                    chance_now, step_now = bullet.first_hit[0], (bullet.first_hit[1] + cold_or_few) * bullet.double - 1
+                tier = int(chance_now)
+                tier += roll() < chance_now - tier
                 if tier and sheet.crit_up and roll() < sheet.crit_up:
                     tier += 1
                 if tier == 1 and sheet.duplicate and roll() < sheet.duplicate:
                     number += 1
-                hit = more * (1 + tier * step) * merged
+                hit = more * (1 + tier * step_now) * merged
                 if not tier and sheet.non_crit and roll() < 0.5:
                     hit *= 1 + 2 * sheet.non_crit
                 self.hurt("Explosion" if bullet.area else "Hits", bullet.plain * hit, bullet.toxin * hit, 0,

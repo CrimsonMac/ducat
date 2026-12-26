@@ -4,7 +4,7 @@ import unittest
 
 from ducat.core import explain, riven
 from ducat.core.damage import (
-    SCREEN_LIMIT, Bonus, Part, Setup, Timing, calculate, combine, fire, modded_types, per_second, worn_down)
+    SCREEN_LIMIT, Bonus, Part, Setup, State, Timing, calculate, combine, fire, modded_types, per_second, worn_down)
 from ducat.core.enemies import ENEMIES, FACTIONS, Enemy, Toughness, armor_lets_through, at_level
 from ducat.core.kill import shots, simulate
 from ducat.core.modes import modes_of, perk_bonuses, stances_for
@@ -88,6 +88,25 @@ class HitTest(unittest.TestCase):
         # Explosions get nothing, and what evolutions add to the base damage does not count.
         self.assertAlmostEqual(against(setup({"Void": 100}, *lines, area=True, statuses=2)).average, 265)
         self.assertAlmostEqual(against(setup({"Void": 100}, *lines, ("base_damage", 100), statuses=2)).average, 690)
+
+    def test_burston_with_fatal_affliction(self):
+        # Measured in the game: 181, 196 and 227 with 1, 2 and 4 status types on the enemy.
+        for types, measured in ((1, 181), (2, 196), (4, 227)):
+            built = setup({"Heat": 13}, ("base_damage", 42), ("per_status", 0.4), crit=1, times=3, statuses=types)
+            self.assertAlmostEqual(against(built).average, measured, delta=1)
+
+    def test_bonuses_with_conditions(self):
+        low = ("low_crit_damage", 3.4), ("low_crit_below", 0.5)
+        for chance, times in ((0.4, 5.4), (0.6, 2)):
+            self.assertAlmostEqual(against(setup({"Void": 1}, *low, crit=chance, times=2)).sheets[0].crit_damage, times, places=2)
+        few = against(setup({"Void": 100}, ("few_statuses_crit", 1), crit=1, times=2)).sheets[0]
+        self.assertAlmostEqual(few.hit(1, State(kinds=3)), 200, places=0)
+        self.assertAlmostEqual(few.hit(1, State(kinds=2)), 300, places=0)
+        slide = ("slide_base_crit", 4)
+        self.assertAlmostEqual(against(setup({"Void": 1}, slide, times=2, kind="slide")).sheets[0].crit_damage, 4, places=2)
+        self.assertAlmostEqual(against(setup({"Void": 1}, slide, times=2, kind="melee")).sheets[0].crit_damage, 2, places=2)
+        extra = against(setup({"Void": 60}, ("multishot", 1), ("extra_shots_flat", 20)))
+        self.assertAlmostEqual(extra.average, 60 + 80)
 
     def test_weak_points(self):
         acuity = ("weak_point", 3.5), ("weak_crit", 3.5), ("one_shot", 1)
@@ -263,6 +282,18 @@ class KillTest(unittest.TestCase):
         self.assertFalse(self.kill(setup({"Void": 100}), 250).timed)
         self.assertEqual(self.kill(setup({"Void": 100}), 250).shots, 3)
 
+    def test_bonuses_for_part_of_the_fight(self):
+        timing = Timing(1)
+        self.assertEqual(self.kill(setup({"Void": 100}, timing=timing), 1000).shots, 10)
+        # Twice the damage below half health: 6 shots to get there, 2 more for the rest.
+        low = setup({"Void": 100}, ("low_health", 1), timing=timing)
+        self.assertEqual(self.kill(low, 1000).shots, 8)
+        self.assertAlmostEqual(per_second(against(low)), 400 / 3)
+        # Only the first hit finds the enemy undamaged.
+        fresh = setup({"Void": 100}, ("undamaged_crit_chance", 1), ("undamaged_crit_damage", 2), times=3, timing=timing)
+        self.assertEqual(self.kill(fresh, 1000).shots, 6)
+        self.assertAlmostEqual(per_second(against(fresh)), 100)
+
     def test_the_same_build_gives_the_same_answer(self):
         built = setup({"Slash": 100}, crit=0.4, times=3, status=0.3, timing=Timing(5))
         self.assertEqual(self.kill(built, 5000), self.kill(built, 5000))
@@ -315,6 +346,16 @@ class ExplainTest(unittest.TestCase):
             self.assertAlmostEqual(math.prod(s.body for s in steps) / per_second(result), 1)
             self.assertAlmostEqual(math.prod(s.weak for s in steps) / per_second(result, True), 1)
         self.assertEqual(steps[0].lines, [("Its own", "20 damage")])
+        # Status types from others belong to the bonus for them, not to status damage.
+        built = setup({"Impact": 100}, ("per_status", 0.5, False, "Overload"), status=0.5, timing=Timing(5), statuses=4)
+        step, = (s for s in explain.factors(built, DUMMY, against(built)) if s.name == "Bonus for status types")
+        self.assertAlmostEqual(step.body, 3.5, places=1)
+        # What counts twice on bows is not listed for others.
+        rate = ("fire_rate", 0.55, False, "Shred"), ("fire_rate_bow", 0.55, False, "Shred")
+        for bow, count in ((False, 1), (True, 2)):
+            built = setup({"Void": 1}, *rate, timing=Timing(1, 1, 0.5, charge=0.5, bow=bow))
+            step, = (s for s in explain.factors(built, DUMMY, against(built)) if s.name == "Shots a second")
+            self.assertEqual(len(step.lines), count)
 
     def test_what_mods_are_worth(self):
         built = setup({"Slash": 100}, *self.BUILD, ("one_shot", 1, False, "Acuity"), crit=0.2, times=2, timing=Timing(5))
@@ -392,6 +433,8 @@ class ModesTest(unittest.TestCase):
         self.assertEqual([b.stat for b in perk_bonuses(tiers, [1, 2], True)], ["damage"])
         self.assertEqual([b.stat for b in perk_bonuses(tiers, [1, 2], False)], ["base_magazine"])
         self.assertEqual(perk_bonuses(tiers, [0, 0], False), [])
+        blast = [[{"n": "C", "text": "", "fx": [["crit_chance", 2.5, True, "charge"]]}]]
+        self.assertEqual([len(perk_bonuses(blast, [1], True, charge)) for charge in (False, True)], [0, 1])
 
     def test_guns_without_more_data(self):
         gun = {"n": "Zarr", "slot": "Primary", "fits": ["Rifle"], "cc": 0.2, "cd": 2, "rate": 1.7, "trigger": "SEMI", "mag": 3,

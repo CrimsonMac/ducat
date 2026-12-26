@@ -33,6 +33,7 @@ LASTS = {"Corrosive": 8, "Puncture": 10, "Radiation": 12, "Tau": 8, "Bind": 8, "
 TIERS = ("No crit", "Yellow crit", "Orange crit", "Red crit")
 MOST_AMMO_SAVED = 0.75
 FASTEST_CLICKS = 10  # shots a second with a semi-automatic weapon
+FEW = 3  # status types, for Spiteful Defilement
 SLOW = 2.5  # Internal Bleeding works twice as often below this fire rate
 
 
@@ -129,7 +130,7 @@ class State:
     through: float = 1.0  # share of the damage that armor lets through
     crit_chance: float = 0.0
     crit_damage: float = 0.0
-    kinds: float = 0  # different status effects
+    kinds: float = 0  # different status effects, also from other sources
     cold: float = 0
 
 
@@ -236,8 +237,12 @@ class Sheet:
         if part.single:
             self.count = part.projectiles
         self.other = setup.multiplier * setup.times("times")
-        if total("extra_shots") and self.count > fixed:  # the shots that multishot adds are stronger
-            self.other *= (fixed + (1 + total("extra_shots")) * (self.count - fixed)) / self.count
+        extra = total("extra_shots") + (total("extra_shots_flat") / self.base if self.base else 0)
+        if extra and self.count > fixed:  # the shots that multishot adds are stronger
+            self.other *= (fixed + (1 + extra) * (self.count - fixed)) / self.count
+        # Against an enemy that has lost half its health
+        low = total("low_health") + (total("low_health_own") * plain / self.base if self.base else 0)
+        self.finishing = (1 + low / self.damage if self.damage else 1) * (1 + total("low_health_times"))
 
     def _crits_and_status(self, setup, part, enemy):
         total, combo = setup.total, setup.combo - 1
@@ -268,8 +273,19 @@ class Sheet:
         base = part.crit_damage + total("base_crit_damage")
         if self.crit_chance < total("low_crit_below"):
             base += total("low_crit_damage")
-        self.crit_damage = max(1.0, (crit_steps(base) * (1 + total("crit_damage")) + total("crit_damage_flat"))
-                               * setup.times("crit_damage_times"))
+        if setup.kind == "slide":
+            base = max(base, total("slide_base_crit"))
+
+        def crit_damage(base):
+            return max(1.0, (crit_steps(base) * (1 + total("crit_damage")) + total("crit_damage_flat"))
+                       * setup.times("crit_damage_times"))
+
+        self.crit_damage = crit_damage(base)
+        self.few_statuses = total("few_statuses_crit")
+        self.first_hit = None  # (critical chance, on weak points, critical damage) against an undamaged enemy
+        if total("undamaged_crit_chance") or total("undamaged_crit_damage"):
+            chance = base_crit + total("undamaged_crit_chance")
+            self.first_hit = crit(chance), crit(chance, total("weak_crit")), crit_damage(base + total("undamaged_crit_damage"))
         if total("no_body_crits"):
             self.crit_chance = 0.0
         self.crit_up = total("crit_up")
@@ -324,13 +340,15 @@ class Sheet:
 
     def for_statuses(self, state):
         """The bonus for each status effect on the enemy, as a multiplier."""
-        more = self.per_status * (state.kinds + self.setup.statuses) + self.per_cold * state.cold
+        more = self.per_status * state.kinds + self.per_cold * state.cold
         if not more or not self.damage:
             return 1.0
         return 1 + self.status_share * more / (1 if self.part.own_per_status else self.damage)
 
     def crit(self, tier, state, weak=False):
         each = self.crit_damage + (0 if self.part.area else state.crit_damage)
+        if state.kinds < FEW:
+            each += self.few_statuses
         return 1 + tier * (each * (2 if weak and self.enemy.head_crit else 1) - 1)
 
     def chance(self, state, weak=False):
@@ -539,7 +557,7 @@ def hits_of(sheet, state):
 def calculate(setup, enemy: Enemy, toughness: Toughness):
     """The numbers for an enemy that nothing has happened to yet."""
     sheets = [Sheet(setup, part, enemy) for part in setup.parts]
-    state = State(through=armor_lets_through(toughness.armor))
+    state = State(through=armor_lets_through(toughness.armor), kinds=setup.statuses)
     return Result(sheets, [hit for sheet in sheets for hit in hits_of(sheet, state)],
                   sum(s.average(state) for s in sheets),
                   sum(s.average(state, True) for s in sheets) if any(s.spot for s in sheets) else 0,
@@ -596,7 +614,8 @@ def worn_down(result, weak=False):
     armor *= max(0.0, 1 - result.sheets[0].strip * stacks["Puncture"][0])
     return State(1 + step("Viral", 0.75, 0.25), 1 + step("Magnetic", 0.75, 0.25), armor_lets_through(armor),
                  step("Puncture", 0, 0.05), step("Cold", 0.05, 0.05),
-                 sum(1 - math.exp(-n) for n in each.values()), stacks["Cold"][0])
+                 sum(1 - math.exp(-n) for n in each.values()) + sum(s.setup.statuses for s in result.sheets[:1]),
+                 stacks["Cold"][0])
 
 
 def one_shot(result, state, weak=False):
@@ -612,7 +631,12 @@ def special_shots(result):
     return 1 + (result.sheets[0].first + result.sheets[0].last) / max(1, result.fire.shots)
 
 
+def finishing(result):
+    """What bonuses against enemies below half health come to over a whole fight."""
+    return 2 / (1 + 1 / result.sheets[0].finishing) if result.sheets else 1.0
+
+
 def per_second(result, weak=False, reloading=True):
     """Damage to health while the fight goes on, with status effects and what they do to later hits."""
-    return (one_shot(result, worn_down(result, weak), weak) * special_shots(result) * result.fire.rate
+    return (one_shot(result, worn_down(result, weak), weak) * special_shots(result) * finishing(result) * result.fire.rate
             * (result.fire.share if reloading else 1))

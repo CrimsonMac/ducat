@@ -3,5 +3,5 @@
 APP_NAME = "Ducat"
 APP_ID = "io.github.crimsonmac.Ducat"
 REPOSITORY = "CrimsonMac/ducat"  # on GitHub, for updates
-__version__ = "0.6.0"
+__version__ = "0.6.1"
 USER_AGENT = f"Ducat/{__version__}"
