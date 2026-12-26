@@ -1,8 +1,27 @@
-# What Baro Ki'Teer brought
+# Data for Ducat
 
-`baro.json` lists what the Void Trader in Warframe sold on every visit. [Ducat](https://github.com/CrimsonMac/ducat) shows it on its Baro page.
+Lists that [Ducat](https://github.com/CrimsonMac/ducat) downloads when one of its pages needs them.
+
+## baro.json
+
+What the Void Trader in Warframe sold on every visit, for the Baro page.
 
 - `days`: the dates of his visits, oldest first
 - `items`: for each item its name `n`, type `k`, price in ducats `d` and credits `c`, and the visits `v` he brought it, as positions in `days`. `a` means he always has it.
 
-The visits up to September 2026 come from the [WARFRAME Wiki](https://wiki.warframe.com/w/Module:Baro/data) and its contributors, turned into this shorter form; newer ones were recorded from the game's public data. Like the wiki's text, this file is available under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). That applies to this branch only, not to Ducat itself.
+The visits up to September 2026 come from the [WARFRAME Wiki](https://wiki.warframe.com/w/Module:Baro/data) and its contributors, turned into this shorter form; newer ones were recorded from the game's public data.
+
+## armory.json
+
+What the game's own exports leave out about weapons, for the Damage page.
+
+- `guns`: charge times, ammo for each shot, beams, the fire rate of alternate fire
+- `stances`: for each combo the multiplier of all its hits together, the number of hits, how long it takes and which status effects it always causes
+- `per_status`: how bonuses for each status type on the enemy count for an attack
+- `incarnon`: attacks in both forms and the evolutions, with what they do in the terms of Ducat's calculator
+
+It comes from the [WARFRAME Wiki](https://wiki.warframe.com/) and its contributors: the pages of the weapons, stances and Incarnon Genesis adapters, the page about Condition Overload, and the wiki's weapon and stance modules, as of 26 December 2026. It was turned into this shorter form.
+
+## License
+
+Like the wiki's text, these files are available under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). That applies to this branch only, not to Ducat itself.
