@@ -1,9 +1,10 @@
+import lzma
 import unittest
 
 from ducat.core import riven
 from ducat.core.damage import SCREEN_LIMIT, Setup, calculate, combine, modded_types
 from ducat.core.enemies import ENEMIES, FACTIONS, Enemy, armor_lets_through, at_level
-from ducat.data.arsenal import Arsenal, read_effect, read_mods
+from ducat.data.arsenal import Arsenal, read_effect, read_mods, unpack
 
 DUMMY = Enemy("Dummy", "None", 1, 1000)
 GUNNER = next(e for e in ENEMIES if e.name == "Heavy Gunner")
@@ -138,6 +139,11 @@ class ArsenalTest(unittest.TestCase):
             with self.subTest(line):
                 found = read_effect(line)
                 self.assertEqual(found and [found[0], round(found[1], 6), found[2]], effect)
+
+    def test_index_with_size_and_end_marker(self):
+        text = b"ExportUpgrades_en.json!00_x\r\n" * 30
+        packed = lzma.compress(text, format=lzma.FORMAT_ALONE)
+        self.assertEqual(unpack(packed[:5] + len(text).to_bytes(8, "little") + packed[13:]), text)
 
     def test_copies_are_left_out(self):
         def card(path, name, *stats):

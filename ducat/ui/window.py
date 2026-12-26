@@ -62,6 +62,7 @@ class Window(QMainWindow):
 
         self.status = label()
         self.account = label()
+        self.statusBar().setStyleSheet("QStatusBar::item { border: none; }")  # Windows draws lines there
         self.statusBar().addWidget(self.status, 1)
         self.statusBar().addPermanentWidget(self.account)
         self.update_button = QPushButton()

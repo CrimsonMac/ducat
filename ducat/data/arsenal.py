@@ -45,6 +45,12 @@ ABOUT_HITS = re.compile(r"Damage|Critical|Multishot|Status Chance|Status Duratio
 RIVENS = {"LotusRifle": "Rifle", "LotusShotgun": "Shotgun", "LotusPistol": "Pistol", "PlayerMeleeWeapon": "Melee"}
 
 
+def unpack(data):
+    """Decompress the index. It states its size and has an end marker as well, which older versions of the
+    library, like the one in Python for Windows, take for damage. So the size is replaced by "unknown"."""
+    return lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(data[:5] + b"\xff" * 8 + data[13:])
+
+
 def plain(line):
     return " ".join(re.sub(r"<\w+>", "", line).split())
 
@@ -182,8 +188,7 @@ def load():
         values, _ = cached(EXPORT + "ExportUpgrades.json", "export/ExportUpgrades.json", DAY)
         words, _ = cached(EXPORT + "dict.en.json", "export/dict.en.json", DAY)
         _, body, _ = download(INDEX)
-        # Written without an end marker, which the one-shot function refuses.
-        index = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(body).decode()
+        index = unpack(body).decode()
         name = next(line for line in index.split() if line.startswith("ExportUpgrades"))
         version = f"{name} {weapons.stat().st_mtime_ns}"
         if old and old["version"] == version:
