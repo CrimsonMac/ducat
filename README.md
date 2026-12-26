@@ -1,6 +1,6 @@
 # Ducat
 
-A lightweight Warframe companion for Linux. It reads your inventory from the running game and tells you what to do with it: which relics to open, what you can build, and what you can sell without losing something you still need. It also keeps a mission history and the game's logs, shows where connections broke, and calculates damage.
+A lightweight Warframe companion for Linux and Windows. It reads your inventory from the running game and tells you what to do with it: which relics to open, what you can build, and what you can sell without losing something you still need. It also keeps a mission history and the game's logs, shows where connections broke, and calculates damage.
 
 There is no overlay, no account and no browser engine. It sits in the tray and wakes up when the game writes to its log.
 
@@ -32,12 +32,25 @@ There is no overlay, no account and no browser engine. It sits in the tray and w
 
 ## Requirements
 
-- Linux, with Warframe running through Steam and Proton
+**Windows:** Windows 10 (version 1809) or 11, 64-bit. Nothing else.
+
+**Linux:**
+- Warframe running through Steam and Proton
 - Python 3.10 or later and PyQt6 (Arch: `sudo pacman -S python-pyqt6 qt6-svg`, Debian/Ubuntu: `sudo apt install python3-pyqt6 python3-pyqt6.qtsvg`, Fedora: `sudo dnf install python3-pyqt6`)
 
 ## Installing
 
-Download or clone this repository and run this in its folder:
+### Windows
+
+Download `Ducat-…-setup.exe` from the [latest release](https://github.com/CrimsonMac/ducat/releases/latest) and run it. It installs for your user only and needs no administrator. To use Ducat without installing it, take `Ducat-…-windows.zip` instead, unpack it and start `Ducat.exe`.
+
+The files are not signed, so Windows may warn that it does not know the publisher. **More info → Run anyway** starts it. The release page lists the SHA-256 of each file, and the [build log](https://github.com/CrimsonMac/ducat/actions) shows how it was made from this source.
+
+To update, run the newer setup; it closes Ducat first. Remove it under **Settings → Apps**. Your settings and history stay.
+
+### Linux
+
+Download and unpack `ducat-…-linux.tar.gz` from the [latest release](https://github.com/CrimsonMac/ducat/releases/latest), or clone this repository, and run this in its folder:
 
 ```sh
 ./install.sh
@@ -57,7 +70,7 @@ Start Ducat and press **Connect inventory** on the Today page. Then start Warfra
 
 **Closing the window** keeps Ducat in the tray, where it goes on recording missions. This can be turned off in Settings, which also has **Start when I log in**.
 
-**Older logs.** If you kept copies of EE.log, add their missions with **File → Import missions from logs**, or with `ducat --import-logs EE-1.log EE-2.log`.
+**Older logs.** If you kept copies of EE.log, add their missions with **File → Import missions from logs**, or with `ducat --import-logs EE-1.log EE-2.log`. `ducat --quit` closes the running copy.
 
 **Checklist.** Sortie, Archon Hunt, Netracells, Steel Path incursions, the Ayatan hunt, Clem and Kahl are ticked off by themselves once your inventory shows they are done. Tick the others yourself; ticks go away when the task comes back. Right-click a task to hide it.
 
@@ -77,12 +90,12 @@ Start Ducat and press **Connect inventory** on the Today page. Then start Warfra
 
 Files:
 
-| What | Where |
-|---|---|
-| Settings | `~/.config/ducat` |
-| Last inventory and mission history | `~/.local/share/ducat` |
-| Kept logs | `~/.local/share/ducat/logs` |
-| Downloaded item data and prices | `~/.cache/ducat` |
+| What | Linux | Windows |
+|---|---|---|
+| Settings | `~/.config/ducat` | `%APPDATA%\Ducat` |
+| Last inventory and mission history | `~/.local/share/ducat` | `%LOCALAPPDATA%\Ducat` |
+| Kept logs | `~/.local/share/ducat/logs` | `%LOCALAPPDATA%\Ducat\logs` |
+| Downloaded item data and prices | `~/.cache/ducat` | `%LOCALAPPDATA%\Ducat\cache` |
 
 ## Is it safe?
 
@@ -109,7 +122,7 @@ It downloads public data from these addresses, and sends nothing about you:
 
 ## How it works
 
-The game writes `EE.log` as it runs. Ducat watches the file for changes and picks out missions, relic rewards, lost connections and the line that says an inventory was downloaded, with its size. It then starts a separate process that searches the game's memory for that document, checks it against the size from the log, and exits. If it is not there yet, it tries twice more and then waits for the next download.
+The game writes `EE.log` as it runs. Ducat watches the file for changes (on Windows it looks every two seconds, because Windows does not report changes to a file that stays open) and picks out missions, relic rewards, lost connections and the line that says an inventory was downloaded, with its size. It then starts a separate process that searches the game's memory for that document, checks it against the size from the log, and exits. If it is not there yet, it tries twice more and then waits for the next download.
 
 **Prices.** A price is the middle of the latest completed sales. Ducat looks back until it has 20 of them, at most a week, and lets no single day count for more than five, so one large trade cannot decide it. The result is never more than the middle asking price of the last day: a mod with thousands of copies on offer for 4 platinum is not worth 70 because someone paid that once.
 
@@ -122,6 +135,7 @@ This was chosen by predicting the sales of one day from the days before it, over
 | `ducat/game` | the log, kept logs, finding the game, reading the inventory |
 | `ducat/data` | item data, prices, fissures, weapons and mods |
 | `ducat/core` | what you own and need, tips, goals, the checklist, mission history, damage |
+| `ducat/system` | what differs between Linux and Windows |
 | `ducat/ui` | the window; one file per page in `ducat/ui/pages` |
 | `ducat/controller.py` | holds the data and tells the pages what changed |
 
@@ -135,21 +149,24 @@ Run the tests with `python3 -m unittest discover -s tests -t .`
 
 ## Compatibility and testing
 
-Version 0.3.2 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages.
+Version 0.4.0 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages. Every change is tested automatically on Ubuntu and Windows.
 
 - The log reader was tested on logs from real sessions.
 - The inventory reader works with the game itself, on the system above. Sorting out which tasks are done and which mods are on your weapons was checked with that inventory too.
 - The damage calculator follows the published formulas. It has **not been compared with hits in the game yet**.
 - Status damage uses the community's formulas. How armor affects Gas, Electricity and Blast effects is not documented; Ducat lets armor reduce them.
+- On Windows, reading an inventory was tested with a stand-in for the game, **not with Warframe itself yet**.
 - Steam as a Flatpak or Snap, other desktops and the Steam Deck have not been tested.
 
 ## Troubleshooting
 
-**"Warframe's log was not found."** Start the game once. If it is installed somewhere unusual, choose the file in **Settings → Game log**. It is in the game's Proton folder, under `pfx/drive_c/users/steamuser/AppData/Local/Warframe/EE.log`.
+**"Warframe's log was not found."** Start the game once. If it is installed somewhere unusual, choose the file in **Settings → Game log**. On Windows it is `%LOCALAPPDATA%\Warframe\EE.log`. On Linux it is in the game's Proton folder, under `pfx/drive_c/users/steamuser/AppData/Local/Warframe/EE.log`.
+
+**Windows says the publisher is unknown.** See [Installing](#windows).
 
 **"The inventory was not in the game's memory."** The game had already discarded its copy. Go to a relay or your dojo and back.
 
-**"This system does not allow reading the game's memory."** Most distributions only let a program read processes it started itself. Steam's container normally makes the game an exception. If you start Warframe outside Steam, or with the container turned off, it is not.
+**"This system does not allow reading the game's memory."** On Windows, start Warframe without administrator rights. On Linux, most distributions only let a program read processes it started itself. Steam's container normally makes the game an exception. If you start Warframe outside Steam, or with the container turned off, it is not.
 
 **A new item has an odd name or no price.** Item data follows the game with some delay after an update. **Settings → Update item data** checks again.
 
