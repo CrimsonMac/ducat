@@ -12,17 +12,18 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QIcon
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QLabel
 
 from ducat import controller as controller_module
 from ducat.app import Tray
 from ducat.config import Config
 from ducat.core import history
 from ducat.data.arsenal import Arsenal
+from ducat.data.baro import History
 from ducat.data.fetch import Offline
 from ducat.data.world import Fissure, World
 from ducat.game.log import Death, Mission, read_log
-from ducat.ui.pages import PAGES, damage
+from ducat.ui.pages import PAGES, baro, damage
 from ducat.ui.riven import RivenDialog
 from ducat.ui.settings import SettingsDialog
 from ducat.ui.window import Window
@@ -34,15 +35,19 @@ app = QApplication.instance() or QApplication(["test"])
 SNAPSHOT = {"stacks": {"volt-bp": 3, "axi": 2, "bronco-barrel": 9}, "upgrades": {"serration": {"0": 3, "10": 1}},
             "equipment": {"Suits": [["bronco", 0, []]]}, "at": 1000, "mastery_rank": 7, "platinum": 12, "credits": 5}
 MOD = {"slot": "Primary", "for": "Rifle", "top": 10, "no": []}
+VISITS = History({"days": ["2026-01-02"], "items": {"serration": {"n": "Serration", "k": "Mod", "d": 300, "v": [0]}}})
 ARSENAL = Arsenal({
+    "arcanes": {"deadhead": {"n": "Primary Deadhead", "slot": "Arcane", "for": "PRIMARY", "top": 5, "no": [],
+                             "fx": [["damage", 3.6, True], ["headshot", 0.3, False]]}},
     "rivens": {"Rifle": {"WeaponCritChanceMod": 0.016666}},
     "weapons": {
         "braton": {"n": "Braton Prime", "slot": "Primary", "fits": ["PRIMARY", "Rifle"], "cc": 0.12, "cd": 2,
-                   "at": [["Auto", {"Slash": 32}, 1, False, 0.26]], "om": 1.2},
+                   "at": [["Auto", {"Slash": 32}, 1, False, 0.26]], "om": 1.2, "rate": 10, "trigger": "AUTO"},
         "skana": {"n": "Skana", "slot": "Melee", "fits": ["Melee"], "cc": 0.05, "cd": 1.5,
-                  "at": [["Normal attack", {"Slash": 120}, 1, False, 0.16], ["Heavy attack", {"Slash": 600}, 1, False, 0.16]], "om": 1}},
+                  "at": [["Normal attack", {"Slash": 120}, 1, False, 0.16], ["Heavy attack", {"Slash": 600}, 1, False, 0.16]], "om": 1, "rate": 1, "trigger": ""}},
     "mods": {"serration": {**MOD, "n": "Serration", "fx": [["damage", 1.65, False]]},
-             "heat": {**MOD, "n": "Hellfire", "top": 5, "fx": [["Heat", 0.9, False]], "no": ["+1% Critical Luck"]}}})
+             "heat": {**MOD, "n": "Hellfire", "top": 5, "fx": [["Heat", 0.9, False]], "no": ["+1% Critical Luck"]},
+             "ammo": {**MOD, "n": "Ammo Mutation", "exilus": 1, "fx": []}}})
 
 
 class WindowTest(unittest.TestCase):
@@ -56,7 +61,7 @@ class WindowTest(unittest.TestCase):
         for target, name, value in (
                 (controller_module, "DATA_DIR", self.folder), (history, "DATA_DIR", self.folder),
                 (controller_module.world, "load", self.offline), (controller_module.catalog, "load", self.offline),
-                (damage.arsenal, "load", lambda: ARSENAL),
+                (damage.arsenal, "load", lambda: ARSENAL), (baro.records, "load", lambda: VISITS),
                 (sys, "excepthook", lambda *error: self.errors.append(error))):
             patch = mock.patch.object(target, name, value)
             patch.start()
@@ -153,12 +158,12 @@ class WindowTest(unittest.TestCase):
         page = self.window.pages["damage"]
         self.window.show_page("damage")
         self.spin(lambda: page.arsenal)
-        plain = page.table.item(0, 2).text()
+        plain = page.table.item(0, 1).text()
         page.mods[0][0].setCurrentIndex(page.mods[0][0].findText("Serration"))
-        self.assertNotEqual(page.table.item(0, 2).text(), plain)
-        full = page.table.item(0, 2).text()
+        self.assertNotEqual(page.table.item(0, 1).text(), plain)
+        full = page.table.item(0, 1).text()
         page.mods[0][1].setValue(0)
-        self.assertNotEqual(page.table.item(0, 2).text(), full)
+        self.assertNotEqual(page.table.item(0, 1).text(), full)
         page.weapon.setCurrentIndex(page.weapon.findText("Skana"))
         self.assertIsNone(page.mods[0][0].currentData())
         page.weapon.setCurrentIndex(page.weapon.findText("Braton Prime"))
@@ -166,9 +171,33 @@ class WindowTest(unittest.TestCase):
         # Clearing the text takes the mod out again.
         page.mods[0][0].setEditText("")
         page.mods[0][0].lineEdit().editingFinished.emit()
-        self.assertEqual(page.table.item(0, 2).text(), plain)
+        self.assertEqual(page.table.item(0, 1).text(), plain)
         self.window.show_page("today")
         self.assertIn("braton", Config(self.folder / "config.json")["builds"])
+        self.assertEqual(self.errors, [])
+
+    def test_baro_page(self):
+        self.give_data()
+        now = time.time()
+        self.controller.world.baro = (now - 60, now + 7200, "SolNode401")
+        self.controller.world.wares = [("serration", 300, 5), ("/Lotus/OddSkin", 100, 5)]
+        self.window.show_page("baro")
+        page = self.window.pages["baro"]
+        self.spin(lambda: page.history)
+        self.assertIn("is at Hepit, Void for another", page.where.text())
+        self.assertEqual((page.table.shown(), page.which.count()), (2, 3))
+        self.assertEqual(page.table.model().sortColumn(), page.table.model().columnCount() - 1)  # best first
+        page.table.setCurrentIndex(page.table.model().index(0, 0))
+        page.which.setCurrentIndex(1)
+        self.assertEqual(page.table.shown(), 1)
+        page.table.setCurrentIndex(page.table.model().index(0, 0))
+        self.assertIn("2 Jan 2026", [w.text() for w in page.details.findChildren(QLabel)])
+        page.which.setCurrentIndex(0)
+        # When he is away, the page shows what he brought before.
+        self.controller.world.baro, self.controller.world.wares = (now + 86400, now + 90000, "SolNode401"), []
+        page.refresh()
+        self.assertIn("comes to Hepit, Void on", page.where.text())
+        self.assertEqual((page.which.currentData(), page.table.shown()), ("ever", 1))
         self.assertEqual(self.errors, [])
 
     def test_goals_page(self):
@@ -230,19 +259,23 @@ class WindowTest(unittest.TestCase):
 
     def test_builds_from_the_inventory(self):
         rolls = [[["WeaponCritChanceMod", 536870911]], []]
-        self.give_data({**SNAPSHOT, "builds": [["braton", "A", [["serration", 4, None], ["other", 0, None],
-                                                                ["/riven", 8, rolls]]]]})
+        self.give_data({**SNAPSHOT, "builds": [["braton", "A", [
+            ["serration", 4, None], ["/Lotus/New/OddThing", 3, None], ["/riven", 8, rolls], ["ammo", 5, None],
+            ["deadhead", 5, None]]]]})
         self.window.show_page("damage")
         page = self.window.pages["damage"]
         self.spin(lambda: page.arsenal)
-        self.assertTrue(page.equipped.isVisible())
-        page.equipped.setCurrentIndex(1)
-        page.equipped.activated.emit(1)
-        self.assertEqual([(m.currentText(), r.value()) for m, r in page.mods[:3]], [("Serration", 4), ("Riven", 0), ("", 0)])
-        self.assertTrue(page.edits[1].isVisible() and not page.mods[1][1].isVisible())
-        stat, share = page.rivens[1][0]
+        # The build on the weapon is there from the start, with all of its mods.
+        self.assertEqual([(m.currentText(), r.value()) for m, r in page.mods if m.currentText()], [
+            ("Serration", 4), ("Odd Thing", 3), ("Riven", 0), ("Ammo Mutation", 5), ("Primary Deadhead", 5)])
+        self.assertEqual((page.mods[8][0].currentData(), page.mods[9][0].currentData()), ("ammo", "deadhead"))
+        texts = [w.text() for w in page.details.findChildren(QLabel)]
+        self.assertIn("Odd Thing: not known to Ducat", texts)
+        self.assertIn("Ammo Mutation", texts)
+        self.assertTrue(page.edits[2].isVisible() and not page.mods[2][1].isVisible())
+        stat, share = page.rivens[2][0]
         self.assertEqual((stat, round(share, 2)), ("crit_chance", 2.7))
-        dialog = RivenDialog(page.rivens[1])
+        dialog = RivenDialog(page.rivens[2])
         self.assertEqual(dialog.stats(), [[stat, share]])
         dialog.rows[1][0].setCurrentIndex(dialog.rows[1][0].findData("vs Grineer"))
         dialog.rows[1][1].setValue(1.45)
@@ -250,8 +283,38 @@ class WindowTest(unittest.TestCase):
         page.weapon.setCurrentIndex(page.weapon.findText("Skana"))
         self.assertFalse(page.equipped.isVisible())
         page.weapon.setCurrentIndex(page.weapon.findText("Braton Prime"))
-        self.assertEqual(page.rivens[1], [[stat, share]])
+        self.assertEqual(page.rivens[2], [[stat, share]])
         self.assertEqual(self.errors, [])
+
+    def test_weapons_with_mods_only(self):
+        self.give_data({**SNAPSHOT, "builds": [["skana", "A", [["/Lotus/MeleeTrees/Stance", 3, None]]]]})
+        self.config["builds"] = {"last": "braton"}
+        self.window.show_page("damage")
+        page = self.window.pages["damage"]
+        self.spin(lambda: page.arsenal)
+        self.assertEqual((page.weapon.count(), page.weapon.currentText()), (2, "Braton Prime"))
+        page.modded.setChecked(True)
+        self.assertEqual((page.weapon.count(), page.weapon.currentText(), page.weapon_path), (1, "Skana", "skana"))
+        self.assertTrue(Config(self.folder / "config.json")["modded_weapons"])
+        page.modded.setChecked(False)
+        self.assertEqual((page.weapon.count(), page.weapon.currentText()), (2, "Skana"))
+        self.controller.snapshot = None  # without an inventory there is nothing to go by
+        page.modded.setChecked(True)
+        page.refresh()
+        self.assertEqual((page.weapon.count(), page.modded.isVisible()), (2, False))
+        self.assertEqual(self.errors, [])
+
+    def test_builds_remembered_by_older_versions(self):
+        self.give_data({**SNAPSHOT, "builds": [["braton", "A", [["serration", 10, None], ["deadhead", 5, None]]]]})
+        self.config["builds"] = {"last": "braton", "braton": {"mods": [["serration", 10], *[[None, 0]] * 7]}}
+        self.window.show_page("damage")
+        page = self.window.pages["damage"]
+        self.spin(lambda: page.arsenal)
+        self.assertEqual(page.mods[9][0].currentText(), "Primary Deadhead")
+        page.mods[9][0].setCurrentIndex(-1)  # taken out on purpose, so it stays out
+        page.weapon.setCurrentIndex(page.weapon.findText("Skana"))
+        page.weapon.setCurrentIndex(page.weapon.findText("Braton Prime"))
+        self.assertIsNone(page.mods[9][0].currentData())
 
     def test_notifications_open_their_page(self):
         tray = Tray(QIcon(), self.window)

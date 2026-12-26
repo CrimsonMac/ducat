@@ -29,6 +29,7 @@ EQUIPMENT = (
     "Sentinels", "SentinelWeapons", "KubrowPets", "MoaPets", "OperatorAmps", "MechSuits",
     "Hoverboards",
 )
+COSMETICS = ("WeaponSkins", "FlavourItems", "ShipDecorations")
 STACKS = ("MiscItems", "Recipes", "FusionTreasures")
 
 
@@ -206,6 +207,8 @@ def trim(document):
     out["building"] = []
     for entry in document.get("PendingRecipes") or ():
         out["building"].append([entry.get("ItemType", ""), when(entry.get("CompletionDate"))])
+    out["cosmetics"] = sorted({e["ItemType"] for section in COSMETICS for e in document.get(section) or ()
+                               if isinstance(e, dict) and "ItemType" in e})
     out["tasks"] = finished_tasks(document)
     out["builds"] = equipped_builds(document)
     out["mastery_rank"] = document.get("PlayerLevel", 0)

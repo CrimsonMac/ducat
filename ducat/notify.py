@@ -68,7 +68,7 @@ class Notifier(QObject):
         if c.config["notify_baro"] and c.world and c.world.baro and c.catalog and since < c.world.baro[0] <= now:
             name, planet, _ = c.catalog.node(c.world.baro[2])
             where = ", ".join(x for x in (name, planet) if x) or "a relay"
-            self.message.emit("Baro Ki'Teer has arrived", f"He is at {where}.", "today")
+            self.message.emit("Baro Ki'Teer has arrived", f"He is at {where}.", "baro")
         self.plan()
 
     def _world_changed(self):

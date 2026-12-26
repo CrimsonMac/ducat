@@ -53,6 +53,7 @@ class World:
     acts: list = field(default_factory=list)
     circuit: dict = field(default_factory=dict)  # {"EXC_NORMAL": [names], "EXC_HARD": [names]}
     weekly: list = field(default_factory=list)  # names of other weekly missions that are on
+    wares: list = field(default_factory=list)  # what Baro sells while he is here: [(path, ducats, credits)]
 
     def open_fissures(self, now=None):
         now = now or time.time()
@@ -110,6 +111,11 @@ def circuit(raw):
     return {}
 
 
+def baro_day(arrives):
+    """His visits are known by the day they began."""
+    return time.strftime("%Y-%m-%d", time.gmtime(arrives))
+
+
 def parse(raw):
     fissures = []
     for storm, key, tier in ((False, "ActiveMissions", "Modifier"), (True, "VoidStorms", "ActiveMissionTier")):
@@ -122,15 +128,17 @@ def parse(raw):
                         stamp(entry["Expiry"]), bool(entry.get("Hard")), storm))
             except (KeyError, TypeError, ValueError):
                 continue
-    baro = None
+    baro, wares = None, []
     for entry in raw.get("VoidTraders") or ():
         try:
             baro = (stamp(entry["Activation"]), stamp(entry["Expiry"]), entry.get("Node", ""))
+            wares = [(ware["ItemType"].replace("/Lotus/StoreItems/", "/Lotus/", 1), ware.get("PrimePrice", 0),
+                      ware.get("RegularPrice", 0)) for ware in entry.get("Manifest") or ()]
             break
         except (KeyError, TypeError, ValueError):
             continue
     return World(fissures, baro, hunts(raw, "Sorties", "Variants"), hunts(raw, "LiteSorties", "Missions"),
-                 nightwave(raw), circuit(raw), weekly(raw))
+                 nightwave(raw), circuit(raw), weekly(raw), wares)
 
 
 def load():

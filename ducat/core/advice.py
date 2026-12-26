@@ -171,6 +171,14 @@ def place(catalog, fissure):
     return f"{kind or 'Mission'} on {where}" if where else kind
 
 
+def _offers(inventory, prices, world):
+    """What he has that is still missing, as a line for his tip."""
+    from .baro import on_sale
+    wanted = sorted((w for w in on_sale(world, inventory.catalog, prices, inventory) if w.score >= 80),
+                    key=lambda w: -w.score)
+    return [f"He has {listed(w.name for w in wanted)}, which you don't have."] if wanted else []
+
+
 def tips(inventory, prices, world, now=None):
     now = now or time.time()
     catalog, out = inventory.catalog, []
@@ -230,9 +238,9 @@ def tips(inventory, prices, world, now=None):
         where = ", ".join(x for x in (name, planet) if x) or "a relay"
         if here or world.baro[0] - now < 3 * 86400:
             out.append(Tip("baro", f"Baro Ki'Teer is at {where}" if here else f"Baro Ki'Teer is coming to {where}",
-                           f"Your spares under {JUNK_PRICE} platinum are worth {ducats:,} ducats." if ducats
-                           else "You have no cheap spare parts to trade in.", "collection",
-                           world.baro[1] if here else world.baro[0]))
+                           (f"Your spares under {JUNK_PRICE} platinum are worth {ducats:,} ducats." if ducats
+                            else "You have no cheap spare parts to trade in."), "baro",
+                           world.baro[1] if here else world.baro[0], _offers(inventory, prices, world) if here else []))
 
     close = []
     for path in inventory.owned:

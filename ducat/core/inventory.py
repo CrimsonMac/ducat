@@ -30,6 +30,13 @@ class Inventory:
         return (self.stacks.get(path, 0) or self.owned.get(path, 0)
                 or sum(self.upgrades.get(path, {}).values()))
 
+    def owns(self, path):
+        """How many there are, or None when the inventory was read before Ducat kept such things."""
+        count = self.count(path)
+        if not count and path not in self.catalog.items:
+            return self.raw["cosmetics"].count(path) if "cosmetics" in self.raw else None
+        return count
+
     def to_master(self):
         """Everything that gives mastery and can still be had, or is owned already."""
         return [path for path, item in self.catalog.items.items()

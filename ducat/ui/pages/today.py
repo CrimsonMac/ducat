@@ -15,7 +15,7 @@ from ..widgets import beside, bold_font, clear, label, scrolling
 from .base import Page
 
 ERAS = ("Lith", "Meso", "Neo", "Axi", "Requiem", "Omnia")
-PAGE_OF = {"relic": "relics", "claim": "mastery", "build": "mastery", "sell": "collection", "baro": "collection",
+PAGE_OF = {"relic": "relics", "claim": "mastery", "build": "mastery", "sell": "collection", "baro": "baro",
            "rank": "mastery"}
 
 

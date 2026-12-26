@@ -94,7 +94,8 @@ class Window(QMainWindow):
         menu.addAction("&Quit", QKeySequence("Ctrl+Q"), QApplication.quit)
         menu = self.menuBar().addMenu("&View")
         for i, page in enumerate(self.pages.values()):
-            menu.addAction(page.title, QKeySequence(f"Ctrl+{(i + 1) % 10}"), partial(self.show_page, page.key))
+            keys = QKeySequence(f"Ctrl+{(i + 1) % 10}") if i < 10 else QKeySequence()
+            menu.addAction(page.title, keys, partial(self.show_page, page.key))
         menu.addSeparator()
         menu.addAction("&Find", QKeySequence.StandardKey.Find, self._focus_search)
         menu = self.menuBar().addMenu("&Help")

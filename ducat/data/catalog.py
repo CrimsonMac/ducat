@@ -15,9 +15,14 @@ EXPORT = "https://raw.githubusercontent.com/calamity-inc/warframe-public-export-
 MARKET_ITEMS = "https://api.warframe.market/v2/items"
 FILES = ("dict.en", "ExportRecipes", "ExportWeapons", "ExportWarframes", "ExportSentinels",
          "ExportResources", "ExportRelics", "ExportRewards", "ExportUpgrades", "ExportArcanes",
-         "ExportRegions", "ExportNightwave")
+         "ExportRegions", "ExportNightwave", "ExportCustoms", "ExportFlavour", "ExportGear", "ExportKeys")
+# Only their names are used, for things that are neither gear nor resources.
+NAMED = ("ExportResources", "ExportCustoms", "ExportFlavour", "ExportGear", "ExportKeys")
+# Sold by Baro, and named nowhere.
+NAMES = {"/Lotus/Types/BoosterPacks/BaroTreasureBox": "Void Surplus",
+         "/Lotus/Types/Keys/MummyQuestKeyBlueprint": "Sands of Inaros Blueprint"}
 DAY = 86400
-FORMAT = 3
+FORMAT = 4
 
 QUALITY = {"VPQ_BRONZE": "Intact", "VPQ_SILVER": "Exceptional", "VPQ_GOLD": "Flawless", "VPQ_PLATINUM": "Radiant"}
 MASTERABLE = {
@@ -109,6 +114,12 @@ def condense(raw):
     for path, relic in relics.items():
         items[path]["p"] = f"{relic['n']} Relic"
 
+    names = dict(NAMES)
+    for source in NAMED:
+        for path, r in raw[source].items():
+            if path not in items and (name := tidy(text.get(r.get("name"), ""))):
+                names[path] = name
+
     nodes = {}
     for node, r in raw["ExportRegions"].items():
         nodes[node] = [tidy(text.get(r.get("name"), node)), tidy(text.get(r.get("systemName"), "")),
@@ -130,7 +141,7 @@ def condense(raw):
     kinds = {r["missionType"]: tidy(text.get(r.get("missionName"), ""), 1)
              for r in raw["ExportRegions"].values() if r.get("missionType")}
     return {"format": FORMAT, "items": items, "recipes": recipes, "relics": relics, "sets": sets,
-            "nodes": nodes, "kinds": kinds, "drops": drops, "acts": acts}
+            "nodes": nodes, "kinds": kinds, "names": names, "drops": drops, "acts": acts}
 
 
 class Catalog:
@@ -142,6 +153,7 @@ class Catalog:
         self.nodes = data["nodes"]
         self.kinds = data["kinds"]
         self.drops = data.get("drops", {})
+        self.names = data.get("names", {})  # of things that are not in items
         self.acts = data.get("acts", {})
         self.made_by = {}
         for blueprint, recipe in self.recipes.items():
@@ -149,7 +161,7 @@ class Catalog:
 
     def name(self, path):
         item = self.items.get(path)
-        return item["n"] if item else spelled(path)
+        return item["n"] if item else self.names.get(path) or spelled(path)
 
     def price_name(self, path):
         return self.items.get(path, {}).get("p")

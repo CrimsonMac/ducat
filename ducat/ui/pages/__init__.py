@@ -4,6 +4,7 @@ To add one: write a module here with a class based on Page (see base.py), draw
 an icon for it in resources/icons, and add the class to this list.
 """
 
+from .baro import BaroPage
 from .collection import CollectionPage
 from .connection import ConnectionPage
 from .damage import DamagePage
@@ -15,5 +16,5 @@ from .relics import RelicsPage
 from .statistics import StatisticsPage
 from .today import TodayPage
 
-PAGES = (TodayPage, GoalsPage, CollectionPage, RelicsPage, MasteryPage, MissionsPage, StatisticsPage, ConnectionPage,
-         DamagePage, LogPage)
+PAGES = (TodayPage, GoalsPage, CollectionPage, RelicsPage, MasteryPage, BaroPage, DamagePage, MissionsPage,
+         StatisticsPage, ConnectionPage, LogPage)

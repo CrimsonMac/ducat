@@ -86,6 +86,8 @@ class MemoryTest(unittest.TestCase):
             Upgrades=[{"ItemType": "/Lotus/Mod", "UpgradeFingerprint": '{"lvl":5}', "ItemId": {"$oid": ids[0]}},
                       {"ItemType": "/Lotus/Riven", "UpgradeFingerprint": json.dumps(riven), "ItemId": {"$oid": ids[1]}},
                       {"ItemType": "/Lotus/Veiled", "UpgradeFingerprint": '{"challenge":{}}', "ItemId": {"$oid": ids[2]}}],
+            WeaponSkins=[{"ItemType": "/Lotus/Skin", "ItemId": {"$oid": ids[0]}}, {"ItemType": "/Lotus/Skin"}],
+            FlavourItems=[{"ItemType": "/Lotus/Glyph"}],
             LastSortieReward=[{"SortieId": {"$oid": "s1"}}], EntratiVaultCountLastPeriod=4,
             EntratiVaultCountResetDate={"$date": {"$numberLong": "2000"}},
             PeriodicMissionCompletions=[{"tag": "GetClem", "date": {"$date": {"$numberLong": "5000"}}}, {}],
@@ -97,6 +99,7 @@ class MemoryTest(unittest.TestCase):
             ["/Lotus/Rifle", "Eidolon", [["/Lotus/Veiled", 0, None]]]])
         self.assertEqual(found["tasks"], {"sortie": ["s1"], "archon": [], "periodic": {"GetClem": 5},
                                           "netracells": [4, 2], "kahl": [9]})
+        self.assertEqual(found["cosmetics"], ["/Lotus/Glyph", "/Lotus/Skin"])
         for item in ids:
             self.assertNotIn(item, json.dumps(found))
 

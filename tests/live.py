@@ -8,7 +8,7 @@ does not count as broken.
 import tempfile
 from pathlib import Path
 
-from ducat.data import arsenal, catalog, fetch, prices, world
+from ducat.data import arsenal, baro, catalog, fetch, prices, world
 
 
 def items():
@@ -29,6 +29,11 @@ def weapons():
             "Serration": serration == [[["damage", 1.65, False]]]}
 
 
+def visits():
+    data = baro.load()
+    return {"Baro's visits": len(data.days) > 300, "his wares": len(data.items) > 400}
+
+
 def missions():
     data = world.load()
     return {"fissures": len(data.fissures) > 5, "sortie": bool(data.sortie)}
@@ -39,7 +44,7 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         for module in (fetch, catalog, prices, arsenal):
             module.CACHE_DIR = Path(folder)
-        for source, theirs in ((items, False), (sales, False), (weapons, True), (missions, True)):
+        for source, theirs in ((items, False), (sales, False), (visits, False), (weapons, True), (missions, True)):
             try:
                 results = source()
             except fetch.Offline as error:
