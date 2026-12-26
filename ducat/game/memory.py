@@ -13,7 +13,6 @@ needs are gone as soon as it is done.
 import argparse
 import json
 import re
-import sys
 import time
 
 from ..system import Memory, lower_priority

@@ -1,5 +1,6 @@
 """The part that differs between Linux and Windows, on whichever this runs."""
 
+import ctypes
 import os
 import subprocess
 import sys
@@ -31,13 +32,14 @@ class SystemTest(unittest.TestCase):
             self.assertIsNone(watch.find_log(str(logs[2])))
 
     def test_own_memory(self):
-        text = b"found it: " + os.urandom(16).hex().encode()
+        text = bytearray(b"found it: " + os.urandom(1 << 16))
+        address = ctypes.addressof(ctypes.c_char.from_buffer(text))
         found = system.Memory(os.getpid())
         self.addCleanup(found.close)
         self.assertTrue(found.regions)
         self.assertTrue(all(start < end for start, end in found.regions))
-        self.assertTrue(any(text in memory.read(found, start, end - start) for start, end in found.regions
-                            if end - start < 64 << 20))
+        self.assertTrue(any(start <= address and address + len(text) <= end for start, end in found.regions))
+        self.assertEqual(memory.read(found, address, len(text)), text)
         buffer = bytearray(8)
         with memoryview(buffer)[:] as view:
             self.assertEqual(found.read_into(view, 16), 0)  # never mapped
