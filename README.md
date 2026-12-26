@@ -21,10 +21,11 @@ There is no overlay, no account and no browser engine. It sits in the tray and w
 - **Collection.** Everything you own, searchable, with prices, trends, ducats and how many are sold a day. **Spare** shows only copies you can sell; parts still needed for something you have not mastered are held back.
 - **Relics.** Your relics ranked by the parts you still need and the platinum an average run brings.
 - **Mastery.** What is missing, ready to build, not at max rank or mastered. Select an item to see its parts, what you have, and which of your relics contain the rest.
+- **Baro.** What Baro Ki'Teer sells now, which of it you miss, what sells on for good platinum, and when he brought each thing before, back to his first visits.
 - **Missions.** A history of your missions with the time, result, relic rewards, what was new in your inventory afterwards, and what downed you. The game erases its log at every launch; Ducat keeps this part.
 - **Statistics.** Time, success and platinum per hour by mission type, week by week, plus your relic rewards and what downs you most.
 - **Connection.** For every session: how often the host stopped answering, squadmates you lost as host, and host changes, with the time and the mission. It also counts them by host.
-- **Damage.** Pick a weapon, its mods and an enemy, and see what a hit does with and without a crit, to the body and to a weak point. It also says when a hit is too big for the game to display and shows up as a negative number. Rivens and the status effects that deal damage are included, and the builds on your own weapons can be loaded from your inventory.
+- **Damage.** Pick a weapon, its mods and an enemy, and see what a hit does with and without a crit, to the body and to a weak point. It also says when a hit is too big for the game to display and shows up as a negative number. Arcanes, Rivens, fire rate and the status effects that deal damage are included, and the builds on your own weapons are loaded from your inventory. The list can be limited to weapons with mods on them.
 - **Log.** The game's log with the important lines in plain words, as it is being written, from an earlier session or from a file. Search it, filter by topic, or show only warnings and errors. One button saves a copy to your downloads folder. The game erases its log at every launch, so Ducat keeps a compressed copy of each session.
 - **Real prices.** Prices come from completed sales and are capped at what the item is generally offered for, so neither an absurd listing nor an absurd trade decides them. What hardly sells is not suggested for selling.
 - **Notifications**, if you turn them on: a finished Foundry item, Baro Ki'Teer's arrival, or a fissure for a relic that can help one of your goals.
@@ -79,6 +80,8 @@ Start Ducat and press **Connect inventory** on the Today page. Then start Warfra
 
 **Goals.** The chances for missions are for one reward and count every relic that can hold a missing part. Relics from bounties are not included. If you already own the item, the goal is one more of it.
 
+**Baro.** "Why buy it" puts gear you need for mastery first, then mods you do not have, then things that sell on for at least 12 platinum per 100 ducats and find buyers. Whether you own a cosmetic is known after the game's next inventory download. The list of his earlier visits is updated while he is here.
+
 **Connection.** "Host lost" means the host stopped answering for 20 seconds. "Host changes" also counts hosts who simply left. Sessions show up from the first log Ducat has read; import older logs to add theirs.
 
 **Kept logs.** They are kept while Ducat runs, up to 500 MB, and the oldest are deleted first. Change that under **Settings → Game log**. Logs contain the names and internet addresses of people you played with, so think twice before you share one.
@@ -87,9 +90,9 @@ Start Ducat and press **Connect inventory** on the Today page. Then start Warfra
 
 **Reading the log.** **Highlights** shows the lines Ducat can explain. Select one and press **Show the lines around it** to see what else happened at that moment.
 
-**Damage.** Put the mods in the same order as in the game, because the order decides how elements combine. The game does not log or show other programs the damage you deal, so this page calculates it. **Your builds** loads what is on the weapon in the game. For a Riven, choose **Riven** in a mod slot and enter the numbers from its card. Status damage is an average: it counts how often each effect comes up, with average crits, on the body. Warframe abilities and set bonuses are not included; **Other damage bonus** and **Other multiplier** are there to add them by hand. If a mod has an effect on damage that Ducat does not understand, it is listed under **Not counted**.
+**Damage.** Put the mods in the same order as in the game, because the order decides how elements combine. The game does not log or show other programs the damage you deal, so this page calculates it. **Your builds** loads what is on the weapon in the game, with exilus mod and arcane. Mods that do nothing for damage stay visible and are listed as such. Weapons built from parts (Kitguns and Zaws) are not in the list. For a Riven, choose **Riven** in a mod slot and enter the numbers from its card. Status damage is an average: it counts how often each effect comes up, with average crits, on the body. Warframe abilities and set bonuses are not included; **Other damage bonus** and **Other multiplier** are there to add them by hand. If a mod has an effect on damage that Ducat does not understand, it is listed under **Not counted**.
 
-**Keys.** Ctrl+1 to Ctrl+9 and Ctrl+0 switch pages, Ctrl+F searches, Ctrl+S saves a copy of the log.
+**Keys.** Ctrl+1 to Ctrl+9 and Ctrl+0 open the first ten pages, Ctrl+F searches, Ctrl+S saves a copy of the log.
 
 Files:
 
@@ -106,7 +109,7 @@ Digital Extremes does not approve third-party tools. Its position is that you us
 
 What it does:
 - opens the game's memory **read-only**, for a moment, after the log says a new inventory has arrived;
-- keeps item names, counts, ranks, experience, mastery rank, currencies, Foundry timers, the mods on your weapons and which daily and weekly missions are done, and drops the rest of the data.
+- keeps item names, counts, ranks, experience, mastery rank, currencies, Foundry timers, the mods on your weapons, which cosmetics you own and which daily and weekly missions are done, and drops the rest of the data.
 
 What it does not do:
 - write to the game, inject anything into it, or send it input;
@@ -117,7 +120,7 @@ It downloads public data from these addresses, and sends nothing about you:
 
 | Address | For |
 |---|---|
-| `raw.githubusercontent.com` | item, recipe, relic and weapon data |
+| `raw.githubusercontent.com` | item, recipe, relic and weapon data; Baro Ki'Teer's earlier visits, when his page is opened |
 | `api.warframe.market` | names of tradable items |
 | `relics.run` | daily sales and asking prices |
 | `origin.warframe.com`, `content.warframe.com` | mod descriptions, only when the Damage page is opened |
@@ -153,11 +156,11 @@ Run the tests with `python3 -m unittest discover -s tests -t .`
 
 ## Compatibility and testing
 
-Version 0.4.0 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages. Every change is tested automatically on Ubuntu and Windows.
+Version 0.5.0 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages. Every change is tested automatically on Ubuntu and Windows.
 
 - The log reader was tested on logs from real sessions.
 - The inventory reader works with the game itself, on the system above. Sorting out which tasks are done and which mods are on your weapons was checked with that inventory too.
-- The damage calculator follows the published formulas. It has **not been compared with hits in the game yet**.
+- The damage calculator follows the published formulas. It has **not been compared with hits in the game yet**. The fire rate of burst weapons is the average the game data gives.
 - Status damage uses the community's formulas. How armor affects Gas, Electricity and Blast effects is not documented; Ducat lets armor reduce them.
 - On Windows, reading an inventory was tested with a stand-in for the game, **not with Warframe itself yet**.
 - Steam as a Flatpak or Snap, other desktops and the Steam Deck have not been tested.
