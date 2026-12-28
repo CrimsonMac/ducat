@@ -29,6 +29,9 @@ EQUIPMENT = (
     "Sentinels", "SentinelWeapons", "KubrowPets", "MoaPets", "OperatorAmps", "MechSuits",
     "Hoverboards",
 )
+# Everything with mods that is not a primary, secondary or melee weapon
+OUTFITS = ("Suits", "Sentinels", "KubrowPets", "MoaPets", "SentinelWeapons", "SpecialItems", "SpaceSuits", "SpaceGuns",
+           "SpaceMelee", "MechSuits", "OperatorAmps")
 COSMETICS = ("WeaponSkins", "FlavourItems", "ShipDecorations")
 STACKS = ("MiscItems", "Recipes", "FusionTreasures")
 
@@ -159,24 +162,53 @@ def riven_of(entry):
         return None
 
 
-def equipped_builds(document):
-    """[weapon, name of the configuration, [[mod, rank, riven], ...]] for every configuration with mods."""
+def configurations(document, section):
+    """(item, configuration, its name, [[mod, rank, riven], ...]) for every configuration with mods."""
     mods = {oid(e.get("ItemId")): e for e in document.get("Upgrades") or ()}
-    builds = []
-    for section in ("LongGuns", "Pistols", "Melee"):
-        for weapon in document.get(section) or ():
-            for i, config in enumerate(weapon.get("Configs") or ()):
-                found = []
-                for slot in config.get("Upgrades") or ():
-                    slot = oid(slot)
-                    entry = mods.get(slot)
-                    if entry:
-                        found.append([entry.get("ItemType", ""), rank_of(entry), riven_of(entry)])
-                    elif slot.startswith("/"):
-                        found.append([slot, 0, None])  # never ranked up, so it has no id
-                if found and weapon.get("ItemType"):
-                    builds.append([weapon["ItemType"], config.get("Name") or "ABCDEF"[i % 6], found])
-    return builds
+    for item in document.get(section) or ():
+        for i, config in enumerate(item.get("Configs") or ()):
+            if not isinstance(config, dict) or not item.get("ItemType"):
+                continue
+            found = []
+            for slot in config.get("Upgrades") or ():
+                slot = oid(slot)
+                entry = mods.get(slot)
+                if entry:
+                    found.append([entry.get("ItemType", ""), rank_of(entry), riven_of(entry)])
+                elif slot.startswith("/"):
+                    found.append([slot, 0, None])  # never ranked up, so it has no id
+            if found:
+                yield item, config, config.get("Name") or "ABCDEF"[i % 6], found
+
+
+def equipped_builds(document):
+    """[weapon, name of the configuration, [[mod, rank, riven], ...]]"""
+    return [[item["ItemType"], name, mods] for section in ("LongGuns", "Pistols", "Melee")
+            for item, _, name, mods in configurations(document, section)]
+
+
+def outfits(document):
+    """Builds of everything but the usual weapons. Only Warframes have shards, an ability from the Helminth
+    as [ability, slot from 0], and a Helminth Invigoration, which ends at "until"."""
+    found = []
+    for section in OUTFITS:
+        for item, config, name, mods in configurations(document, section):
+            build = {"in": section, "item": item["ItemType"], "name": name, "mods": mods, "xp": item.get("XP") or 0,
+                     "forma": item.get("Polarized") or 0}
+            if item.get("ModularParts"):
+                build["parts"] = item["ModularParts"]
+            shards = [shard["UpgradeType"] for shard in item.get("ArchonCrystalUpgrades") or ()
+                      if isinstance(shard, dict) and shard.get("UpgradeType")]
+            if shards:
+                build["shards"] = shards
+            other = config.get("AbilityOverride")
+            if isinstance(other, dict) and other.get("Ability"):
+                build["ability"] = [other["Ability"], other.get("Index", 0)]
+            boosts = [item[key] for key in ("OffensiveUpgrade", "DefensiveUpgrade") if item.get(key)]
+            if boosts:
+                build["boosts"], build["until"] = boosts, when(item.get("UpgradesExpiry"))
+            found.append(build)
+    return found
 
 
 GENESIS = 512  # set for weapons with an Incarnon Genesis installed
@@ -228,6 +260,7 @@ def trim(document):
                                if isinstance(e, dict) and "ItemType" in e})
     out["tasks"] = finished_tasks(document)
     out["builds"] = equipped_builds(document)
+    out["outfits"] = outfits(document)
     out["evolutions"] = evolutions(document)
     out["mastery_rank"] = document.get("PlayerLevel", 0)
     out["credits"] = document.get("RegularCredits", 0)

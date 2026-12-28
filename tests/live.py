@@ -8,7 +8,7 @@ does not count as broken.
 import tempfile
 from pathlib import Path
 
-from ducat.data import armory, arsenal, baro, catalog, fetch, prices, world
+from ducat.data import armory, arsenal, baro, catalog, fetch, frames, prices, world
 
 
 def items():
@@ -27,6 +27,15 @@ def weapons():
     serration = [mod["fx"] for mod in data.mods.values() if mod["n"] == "Serration"]
     return {"weapons": len(data.weapons) > 400, "mods": len(data.mods) > 200, "Rivens": len(data.rivens) == 4,
             "Serration": serration == [[["damage", 1.65, False]]]}
+
+
+def warframes():
+    data = frames.load()
+    volt = next(path for path, frame in data.frames.items() if frame["n"] == "Volt Prime")
+    vitality = [data.lines(path, 10) for path, card in data.cards.items() if card["n"] == "Vitality"]
+    return {"Warframes": len(data.frames) > 110, "cards": len(data.cards) > 1500, "sets": len(data.sets) > 15,
+            "Volt Prime": data.at_30(volt) == [370, 555, 135, 300], "Vitality": ["+100% Health"] in vitality,
+            "abilities": sum(cost is not None for _, cost in data.abilities.values()) > 250}
 
 
 def details():
@@ -49,9 +58,9 @@ def missions():
 def main():
     broken = False
     with tempfile.TemporaryDirectory() as folder:
-        for module in (fetch, catalog, prices, arsenal):
+        for module in (fetch, catalog, prices, arsenal, frames):
             module.CACHE_DIR = Path(folder)
-        for source, theirs in ((items, False), (sales, False), (visits, False), (details, False), (weapons, True), (missions, True)):
+        for source, theirs in ((items, False), (sales, False), (visits, False), (details, False), (weapons, True), (warframes, True), (missions, True)):
             try:
                 results = source()
             except fetch.Offline as error:

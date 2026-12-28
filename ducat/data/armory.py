@@ -24,12 +24,14 @@ def key(name):
 class Armory:
     """guns: {key: what is different from the export}. per_status: {key: [[attack, own multiplier, share], ...]}.
     stances: {key: {combo: [multiplier of all hits, hits, seconds, {status effect: how often a hit causes it}]}}.
-    incarnon: {key: {"form": ..., "normal": ..., "tiers": [[perk, ...], ...]}}."""
+    incarnon: {key: {"form": ..., "normal": ..., "tiers": [[perk, ...], ...]}}.
+    frames: {Warframe: [health, shields, armor, energy] gained until rank 30}, where that is not the usual."""
 
     def __init__(self, data=None):
         data = data or {}
         self.guns, self.per_status = data.get("guns", {}), data.get("per_status", {})
         self.stances, self.incarnons = data.get("stances", {}), data.get("incarnon", {})
+        self.frames = data.get("frames", {})
 
     def gun(self, name):
         return self.guns.get(key(name), {})
@@ -44,8 +46,8 @@ class Armory:
         return self.stances.get(key(name), {})
 
 
-def load():
-    path, _ = cached(SOURCE, "armory.json", DAY)
+def load(max_age=DAY):
+    path, _ = cached(SOURCE, "armory.json", max_age)
     data = json.loads(path.read_bytes())
     if data.get("format") != FORMAT:
         raise ValueError("unknown format")

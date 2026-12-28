@@ -103,6 +103,27 @@ class MemoryTest(unittest.TestCase):
         for item in ids:
             self.assertNotIn(item, json.dumps(found))
 
+    def test_builds_of_warframes(self):
+        ids = [f"{i:024x}" for i in (1, 2)]
+        shard = "/Lotus/ArchonCrystalUpgradeWarframeEnergyMax"
+        found = memory.trim(json.loads(document(
+            1000, 3,
+            Suits=[{"ItemType": "/Volt", "ItemId": {"$oid": ids[1]}, "XP": 900000, "Polarized": 3,
+                    "ArchonCrystalUpgrades": [[], {"UpgradeType": shard, "Color": "ACC_BLUE"}],
+                    "OffensiveUpgrade": "/Off", "UpgradesExpiry": {"$date": {"$numberLong": "9000"}},
+                    "Configs": [{"Upgrades": [ids[0], ""], "AbilityOverride": {"Ability": "/Roar", "Index": 2}},
+                                {"Upgrades": []}, {"Name": "Fast", "Upgrades": ["/Unranked"]}]}],
+            SpecialItems=[{"ItemType": "/Pixia", "Configs": [["odd"], {"Upgrades": ["/Unranked"]}]}],
+            MoaPets=[{"ItemType": "/Moa", "ModularParts": ["/Head"], "Configs": [{"Upgrades": ["/Unranked"]}]}],
+            Upgrades=[{"ItemType": "/Mod", "UpgradeFingerprint": '{"lvl":5}', "ItemId": {"$oid": ids[0]}}])))["outfits"]
+        volt = {"in": "Suits", "item": "/Volt", "xp": 900000, "forma": 3, "shards": [shard], "boosts": ["/Off"], "until": 9}
+        self.assertEqual(found, [
+            {**volt, "name": "A", "mods": [["/Mod", 5, None]], "ability": ["/Roar", 2]},
+            {**volt, "name": "Fast", "mods": [["/Unranked", 0, None]]},
+            {"in": "MoaPets", "item": "/Moa", "name": "A", "mods": [["/Unranked", 0, None]], "xp": 0, "forma": 0,
+             "parts": ["/Head"]},
+            {"in": "SpecialItems", "item": "/Pixia", "name": "B", "mods": [["/Unranked", 0, None]], "xp": 0, "forma": 0}])
+
     def test_evolutions(self):
         found = memory.trim(json.loads(document(
             1000, 3, LongGuns=[{"ItemType": "/a", "SkillTree": "012", "Features": 513}, {"ItemType": "/a", "SkillTree": "0"},

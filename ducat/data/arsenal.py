@@ -69,6 +69,18 @@ def unpack(data):
     return lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(data[:5] + b"\xff" * 8 + data[13:])
 
 
+def published(starts):
+    """The current file names in Warframe's own export that start like this."""
+    index = unpack(download(INDEX)[1]).decode().split()
+    return [next(line for line in index if line.startswith(start)) for start in starts]
+
+
+def part(name, key=None):
+    """One list out of a file of Warframe's own export, or all of them by name."""
+    data = json.loads(download(MANIFEST + name)[1].decode("utf-8", "replace"), strict=False)
+    return data[key] if key else data
+
+
 def plain(line):
     return " ".join(re.sub(r"<\w+>", "", line).split())
 
@@ -331,14 +343,11 @@ def load_export():
         weapons, _ = cached(EXPORT + "ExportWeapons.json", "export/ExportWeapons.json", DAY)
         values, _ = cached(EXPORT + "ExportUpgrades.json", "export/ExportUpgrades.json", DAY)
         words, _ = cached(EXPORT + "dict.en.json", "export/dict.en.json", DAY)
-        _, body, _ = download(INDEX)
-        index = unpack(body).decode()
-        names = [next(line for line in index.split() if line.startswith(start)) for start in PARTS]
+        names = published(PARTS)
         version = f"{names} {weapons.stat().st_mtime_ns}"
         if old and old["version"] == version:
             return Arsenal(old)
-        upgrades, arcanes = (json.loads(download(MANIFEST + name)[1].decode("utf-8", "replace"), strict=False)[part]
-                             for name, part in zip(names, PARTS))
+        upgrades, arcanes = map(part, names, PARTS)
     except (Offline, StopIteration, lzma.LZMAError, ValueError, KeyError) as error:
         if old:
             return Arsenal(old)

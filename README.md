@@ -22,6 +22,7 @@ There is no overlay, no account and no browser engine. It sits in the tray and w
 - **Relics.** Your relics ranked by the parts you still need and the platinum an average run brings.
 - **Mastery.** What is missing, ready to build, not at max rank or mastered. Select an item to see its parts, what you have, and which of your relics contain the rest.
 - **Baro.** What Baro Ki'Teer sells now, which of it you miss, what sells on for good platinum, and when he brought each thing before, back to his first visits.
+- **Builds.** Every build on your Warframes, companions and weapons, searchable by the mods in it. For a Warframe you see what it adds up to: health, shields, armor, energy, ability strength, duration, range and efficiency, and which mod, arcane or Archon Shard each part comes from.
 - **Missions.** A history of your missions with the time, result, relic rewards, what was new in your inventory afterwards, and what downed you. The game erases its log at every launch; Ducat keeps this part.
 - **Statistics.** Time, success and platinum per hour by mission type, week by week, plus your relic rewards and what downs you most.
 - **Connection.** For every session: how often the host stopped answering, squadmates you lost as host, and host changes, with the time and the mission. It also counts them by host.
@@ -92,12 +93,14 @@ Start Ducat and press **Connect inventory** on the Today page. Then start Warfra
 
 **Damage.** The game does not log or show other programs the damage you deal, so this page calculates it.
 
-- **Your builds** loads what is on the weapon in the game, with exilus mod, arcane, stance and evolutions. Put mods in the same order as in the game when you try something else, because the order decides how elements combine. For a Riven, choose **Riven** in a mod slot and enter the numbers from its card. Weapons built from parts (Kitguns and Zaws) are not in the list.
+- **Your builds** loads what is on the weapon in the game, with exilus mod, arcane and stance. Evolutions are filled in by themselves, and follow the game when you change them there. Put mods in the same order as in the game when you try something else, because the order decides how elements combine. For a Riven, choose **Riven** in a mod slot and enter the numbers from its card. Weapons built from parts (Kitguns and Zaws) are not in the list.
 - **TTK** is the time to kill, from the first shot. Ducat plays the fight out up to 200 times with random crits and status effects, and shows the one in the middle. Point at a time to see how much it varies. It assumes that every shot hits. **DPS** is the damage a second to the enemy's health once status effects have built up, with the time for reloading.
 - **How it adds up** lists the steps from the weapon's own damage to the damage a second. Everything within a step is added up; the steps multiply each other. Click one to see which mods are in it.
 - **Mods** shows how much damage goes when you take a mod out, and what more of a bonus would still add.
 - **Notes** says when bonuses count that you do not have all the time, and lists what Ducat leaves out. Mods it cannot count are always listed there. **Count temporary bonuses** turns the first kind off.
 - Set bonuses count the pieces on this weapon only. Enter Warframe abilities under **Buffs from Warframes and others**.
+
+**Builds.** The stats of a Warframe are the ones it has all the time, at rank 30. Mods and arcanes that need something to happen first, like Molt Augmented or Growing Power, are named below the stats instead. So is a Helminth Invigoration. The energy next to an ability is what casting it costs with this build. Companions, archwings and Necramechs are listed with their mods, without stats.
 
 **Keys.** Ctrl+1 to Ctrl+9 and Ctrl+0 open the first ten pages, Ctrl+F searches, Ctrl+S saves a copy of the log.
 
@@ -127,10 +130,10 @@ It downloads public data from these addresses, and sends nothing about you:
 
 | Address | For |
 |---|---|
-| `raw.githubusercontent.com` | item, recipe, relic and weapon data; Baro Ki'Teer's earlier visits, when his page is opened; charge times, stances and Incarnon evolutions, when the Damage page is opened |
+| `raw.githubusercontent.com` | item, recipe, relic and weapon data; Baro Ki'Teer's earlier visits, when his page is opened; charge times, stances, Incarnon evolutions and what Warframes gain with their rank, when the Damage or Builds page is opened |
 | `api.warframe.market` | names of tradable items |
 | `relics.run` | daily sales and asking prices |
-| `origin.warframe.com`, `content.warframe.com` | mod descriptions, only when the Damage page is opened |
+| `origin.warframe.com`, `content.warframe.com` | Warframes and mod descriptions, only when the Damage or Builds page is opened |
 | `api.github.com`, `github.com` | new versions of Ducat, once a day unless you turn it off |
 | `api.warframe.com` | fissures, Baro Ki'Teer and the checklist, while the window is open; also every five minutes in the background if you turn on notifications for fissures or Baro |
 
@@ -147,8 +150,8 @@ This was chosen by predicting the sales of one day from the days before it, over
 | Folder | What is in it |
 |---|---|
 | `ducat/game` | the log, kept logs, finding the game, reading the inventory |
-| `ducat/data` | item data, prices, fissures, weapons and mods |
-| `ducat/core` | what you own and need, tips, goals, the checklist, mission history, damage |
+| `ducat/data` | item data, prices, fissures, weapons, Warframes and mods |
+| `ducat/core` | what you own and need, tips, goals, the checklist, mission history, damage, Warframe stats |
 | `ducat/system` | what differs between Linux and Windows |
 | `ducat/ui` | the window; one file per page in `ducat/ui/pages` |
 | `ducat/controller.py` | holds the data and tells the pages what changed |
@@ -163,11 +166,12 @@ Run the tests with `python3 -m unittest discover -s tests -t .`
 
 ## Compatibility and testing
 
-Version 0.6.1 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages. Every change is tested automatically on Ubuntu and Windows.
+Version 0.7.0 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages. Every change is tested automatically on Ubuntu and Windows.
 
 - The log reader was tested on logs from real sessions.
 - The inventory reader works with the game itself, on the system above. Sorting out which tasks are done and which mods are on your weapons was checked with that inventory too.
 - The damage calculator follows the formulas of the Warframe wiki and reproduces its examples, and hits that players measured with Incarnon weapons. **Whole builds have not been compared with the game yet**, and neither have kill times.
+- The stats of Warframes follow the formulas of the Warframe wiki too and reproduce its examples. They have not been compared with the Arsenal in the game yet.
 - Not documented, so assumed: how fast beams reach full damage (evenly over 0.6 s), how long heavy attacks take after the wind-up (half a second), and that crits and weak points count on Overguard. Bosses that limit the damage they take are not in the list of enemies.
 - On Windows, reading an inventory was tested with a stand-in for the game, **not with Warframe itself yet**.
 - Steam as a Flatpak or Snap, other desktops and the Steam Deck have not been tested.

@@ -219,7 +219,9 @@ class Controller(QObject):
         """Read the last download the log mentioned, unless that one is already here."""
         if not self.config["read_inventory"] or not self._sync:
             return
-        if (self.snapshot or {}).get("at", 0) < self._sync.time:
+        old = self.snapshot or {}
+        # Versions before 0.7 did not store the builds of Warframes.
+        if old.get("at", 0) < self._sync.time or "outfits" not in old:
             self.reader.request(self._sync)
 
     def allow_reading(self, allowed):

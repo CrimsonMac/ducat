@@ -5,6 +5,7 @@ an icon for it in resources/icons, and add the class to this list.
 """
 
 from .baro import BaroPage
+from .builds import BuildsPage
 from .collection import CollectionPage
 from .connection import ConnectionPage
 from .damage import DamagePage
@@ -16,5 +17,5 @@ from .relics import RelicsPage
 from .statistics import StatisticsPage
 from .today import TodayPage
 
-PAGES = (TodayPage, GoalsPage, CollectionPage, RelicsPage, MasteryPage, BaroPage, DamagePage, MissionsPage,
-         StatisticsPage, ConnectionPage, LogPage)
+PAGES = (TodayPage, GoalsPage, CollectionPage, RelicsPage, MasteryPage, BaroPage, BuildsPage, DamagePage,
+         MissionsPage, StatisticsPage, ConnectionPage, LogPage)

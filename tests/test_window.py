@@ -22,9 +22,10 @@ from ducat.data.armory import Armory
 from ducat.data.arsenal import Arsenal
 from ducat.data.baro import History
 from ducat.data.fetch import Offline
+from ducat.data.frames import Frames
 from ducat.data.world import Fissure, World
 from ducat.game.log import Death, Mission, read_log
-from ducat.ui.pages import PAGES, baro, damage
+from ducat.ui.pages import PAGES, baro, builds, damage
 from ducat.ui.riven import RivenDialog
 from ducat.ui.settings import SettingsDialog
 from ducat.ui.window import Window
@@ -50,6 +51,13 @@ ARSENAL = Arsenal({
     "mods": {"serration": {**MOD, "n": "Serration", "fx": [["damage", 1.65, False]]},
              "heat": {**MOD, "n": "Hellfire", "top": 5, "fx": [["Heat", 0.9, False]], "no": ["+1% Critical Luck"]},
              "ammo": {**MOD, "n": "Ammo Mutation", "exilus": 1, "fx": []}}})
+FRAMES = Frames({
+    "cards": {"flow": {"n": "Primed Flow", "k": "WARFRAME", "top": 10, "at": [["+185% Energy Max"]], "set": "/AugurSetMod"},
+              "molt": {"n": "Molt Augmented", "k": "ARCANE", "top": 5, "at": [["On Kill:\n+1% Ability Strength"]]},
+              "reach": {"n": "Augur Reach", "k": "WARFRAME", "top": 5, "at": [["+30% Ability Range"]], "set": "/AugurSetMod"}},
+    "sets": {"/AugurSetMod": [6, ["40% to Shields", "80% to Shields"]]},
+    "frames": {"volt": {"n": "Volt Prime", "base": [270, 455, 135, 200], "sprint": 1, "abilities": ["/shock", "/speed"]}},
+    "abilities": {"/shock": ["Shock", 20], "/speed": ["Speed", 25], "/roar": ["Roar", 75]}})
 
 
 class WindowTest(unittest.TestCase):
@@ -63,7 +71,7 @@ class WindowTest(unittest.TestCase):
         for target, name, value in (
                 (controller_module, "DATA_DIR", self.folder), (history, "DATA_DIR", self.folder),
                 (controller_module.world, "load", self.offline), (controller_module.catalog, "load", self.offline),
-                (damage.arsenal, "load", lambda: ARSENAL), (baro.records, "load", lambda: VISITS),
+                (damage.arsenal, "load", lambda: ARSENAL), (builds.frames, "load", lambda: FRAMES), (baro.records, "load", lambda: VISITS),
                 (sys, "excepthook", lambda *error: self.errors.append(error))):
             patch = mock.patch.object(target, name, value)
             patch.start()
@@ -324,6 +332,69 @@ class WindowTest(unittest.TestCase):
             for i in range(page.tabs.count()):
                 page.tabs.setCurrentIndex(i)
                 app.processEvents()
+        self.assertEqual(self.errors, [])
+
+    def test_builds(self):
+        self.give_data(SNAPSHOT)  # from before Ducat stored them
+        self.window.show_page("builds")
+        page = self.window.pages["builds"]
+        self.spin(lambda: page.data)
+        self.assertIn("next time", page.message.text())
+        shard = "/Lotus/Upgrades/Invigorations/ArchonCrystalUpgrades/ArchonCrystalUpgradeWarframeAbilityStrengthMythic"
+        volt = {"in": "Suits", "item": "volt", "xp": 900000, "forma": 2, "shards": [shard, shard], "ability": ["/roar", 1],
+                "boosts": ["/x"], "until": time.time() + 999}
+        self.give_data({**SNAPSHOT, "builds": [["braton", "A", [["serration", 10, None], ["reach", 5, None]]]], "outfits": [
+            {**volt, "name": "A", "mods": [["flow", 4, None], ["reach", 5, None], ["molt", 5, None]]},
+            {**volt, "name": "Fast", "mods": [["/Lotus/NewMod", 0, None]], "xp": 1000},
+            {"in": "Suits", "item": "/Lotus/BrandNew", "name": "A", "mods": [["flow", 10, None]]},
+            {"in": "MoaPets", "item": "/Lotus/Hound", "name": "A", "mods": [["flow", 10, None]], "parts": ["/Lotus/HecHound"]}]})
+        self.assertFalse(page.message.isVisible())
+        rows = lambda: [page.table.row_at(page.table.filter.index(i, 0)) for i in range(page.table.shown())]
+        self.assertEqual([(r.name, r.label) for r in rows()], [("Brand New", "Build A"), ("Volt Prime", "Build A"), ("Volt Prime", "Fast")])
+
+        def text():
+            app.processEvents()
+            return "\n".join(l.text() for l in page.details.findChildren(QLabel) if not l.isHidden())
+
+        page.table.setCurrentIndex(page.table.filter.index(1, 0))
+        for part in ("130%", "Primed Flow +185%", "2 × Tauforged Crimson", "Roar", "in place of Speed", "rank 4 of 10", "80% to Shields",
+                     "Molt Augmented.", "Helminth Invigoration", "2 Forma"):
+            self.assertIn(part, text())
+        page.table.setCurrentIndex(page.table.filter.index(2, 0))
+        self.assertIn("Stats at rank 30", text())
+        page.table.setCurrentIndex(page.table.filter.index(0, 0))
+        self.assertIn("no data about this Warframe", text())
+        page.kind.setCurrentIndex(page.kind.count() - 1)
+        self.assertEqual(len(rows()), 5)
+        page.search.setText("augur")  # finds builds by their mods
+        self.assertEqual({r.name for r in rows()}, {"Volt Prime", "braton"})
+        for i in range(page.kind.count()):
+            page.kind.setCurrentIndex(i)
+            app.processEvents()
+        self.assertEqual(self.errors, [])
+
+    def test_evolutions_follow_the_game(self):
+        perk = {"n": "Killing Blow", "text": "More damage", "fx": [["base_damage", 50, False, "both"]]}
+        known = Armory({"incarnon": {"bratonprime": {"form": {}, "tiers": [[perk], [perk] * 2, [perk] * 3, [perk] * 3]}}})
+        now = lambda: [box.currentIndex() for box in page.perks][:4]
+        with mock.patch.multiple(ARSENAL, armory=known):
+            self.config["builds"] = {"last": "braton", "braton": {"perks": [1, 1, 1, 1, -1]}}  # as stored by 0.6
+            self.give_data({**SNAPSHOT, "evolutions": {"braton": ["0121", True]}})
+            self.window.show_page("damage")
+            page = self.window.pages["damage"]
+            self.spin(lambda: page.arsenal)
+            self.assertEqual(now(), [1, 2, 3, 2])
+            self.window.show_page("today")
+            self.assertEqual(self.config["builds"]["braton"]["perks"], [])  # nothing was picked by hand
+            self.window.show_page("damage")
+            page.perks[3].setCurrentIndex(3)
+            self.give_data({**SNAPSHOT, "evolutions": {"braton": ["0121", True]}})
+            self.assertEqual(now(), [1, 2, 3, 3])  # picked by hand, and nothing new in the game
+            self.give_data({**SNAPSHOT, "evolutions": {"braton": ["0120", True]}})
+            self.assertEqual(now(), [1, 2, 3, 1])
+            page.weapon.setCurrentIndex(page.weapon.findText("Skana"))
+            page.weapon.setCurrentIndex(page.weapon.findText("Braton Prime"))
+            self.assertEqual(now(), [1, 2, 3, 1])
         self.assertEqual(self.errors, [])
 
     def test_weapons_with_mods_only(self):
