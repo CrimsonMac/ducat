@@ -13,14 +13,15 @@ The visits up to September 2026 come from the [WARFRAME Wiki](https://wiki.warfr
 
 ## armory.json
 
-What the game's own exports leave out about weapons, for the Damage page.
+What the game's own exports leave out about weapons and Warframes, for the Damage and Builds pages.
 
 - `guns`: charge times, ammo for each shot, beams, the fire rate of alternate fire
 - `stances`: for each combo the multiplier of all its hits together, the number of hits, how long it takes and which status effects it always causes
 - `per_status`: how bonuses for each status type on the enemy count for an attack
 - `incarnon`: attacks in both forms and the evolutions, with what they do in the terms of Ducat's calculator
+- `frames`: health, shields, armor and energy a Warframe gains until rank 30, for those that differ from the usual 100, 100, 0 and 50
 
-It comes from the [WARFRAME Wiki](https://wiki.warframe.com/) and its contributors: the pages of the weapons, stances and Incarnon Genesis adapters, the page about Condition Overload, and the wiki's weapon and stance modules, as of 26 December 2026. It was turned into this shorter form.
+It comes from the [WARFRAME Wiki](https://wiki.warframe.com/) and its contributors: the pages of the weapons, stances and Incarnon Genesis adapters, the page about Condition Overload, and the wiki's weapon, stance and Warframe modules, as of 28 December 2026. It was turned into this shorter form.
 
 ## License
 
