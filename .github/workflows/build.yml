@@ -91,7 +91,13 @@ jobs:
           $first = (Get-Process Ducat).Id
           # An update has to close the running copy, replace it and start it again.
           Start-Process $setup '/SILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=yes'
-          Start-Sleep 25
+          # That takes 20 seconds, and longer on a busy machine.
+          foreach ($i in 1..45) {
+            Start-Sleep 2
+            $second = @((Get-Process Ducat -ErrorAction SilentlyContinue).Id)
+            if ($second.Count -eq 1 -and $second[0] -and $second[0] -ne $first) { break }
+          }
+          Start-Sleep 5  # it has to stay open, too
           $second = @((Get-Process Ducat).Id)
           if ($second.Count -ne 1 -or $second[0] -eq $first) { throw "running after the update: $second, before: $first" }
           Start-Process "$env:LOCALAPPDATA\Programs\Ducat\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
