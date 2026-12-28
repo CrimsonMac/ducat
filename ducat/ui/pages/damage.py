@@ -128,6 +128,7 @@ class DamagePage(Page):
         self.timer.setInterval(PAUSE)
         self.timer.timeout.connect(self._fight)
         self.weapon_path = ""
+        self.game_perks, self.usual_perks = [], []  # evolutions chosen in the game, and as shown for them
         self.message = label("Loading weapons and mods…", muted=True)
         self.box.addWidget(self.message)
 
@@ -333,6 +334,11 @@ class DamagePage(Page):
         if self.arsenal:
             self._list_weapons()
             self._list_equipped()
+            if self.weapon_path and self._perks_in_game(self.weapon_path) != self.game_perks:
+                self.filling = True
+                self._fill_perks({})
+                self.filling = False
+                self._update()
 
     def _builds(self):
         """[weapon, name, mods] for the weapons with mods on them."""
@@ -383,11 +389,12 @@ class DamagePage(Page):
     def _remember(self):
         if not self.weapon_path:
             return
-        builds = dict(self.controller.config["builds"])
+        builds, perks = dict(self.controller.config["builds"]), [box.currentIndex() for box in self.perks]
         builds["last"] = self.weapon_path
         builds[self.weapon_path] = {
             "attack": self.attack, "mods": self._chosen(), "stance": self.stance.currentData(),
-            "perks": [box.currentIndex() for box in self.perks] if self._tiers() else [],
+            # Only evolutions picked by hand, and what the game had then. Everything else follows the game.
+            "perks": perks if perks != self.usual_perks else [], "game_perks": self.game_perks,
             "form": self.transformed.isChecked(), "combo": self.combo.value(), "extra": self.extra.value(),
             "roar": self.roar.value(), "times": self.times.value()}
         self.controller.config["builds"] = builds
@@ -473,7 +480,7 @@ class DamagePage(Page):
         self.stance.addItem("None", "")
         for name, stance in sorted((name, p) for p, name in stances_for(weapon, self.arsenal.stances).items()):
             self.stance.addItem(name, stance)
-        self._list_perks(build.get("perks") or self._perks_in_game(path), melee)
+        self._fill_perks(build)
         self.transformed.setChecked(build.get("form", True))
         self._list_equipped()
         stored = build.get("mods", [])
@@ -509,8 +516,16 @@ class DamagePage(Page):
             return []
         return [int(digit) + 1 for digit in digits]
 
-    def _list_perks(self, chosen, melee):
-        tiers = self._tiers()
+    def _fill_perks(self, build):
+        """The evolutions from the game, or the ones picked by hand unless they were changed in the game since."""
+        self.game_perks = self._perks_in_game(self.weapon_path)
+        self._list_perks(self.game_perks)
+        self.usual_perks = [box.currentIndex() for box in self.perks]
+        if build.get("perks") and build.get("game_perks", []) == self.game_perks:
+            self._list_perks(build["perks"])
+
+    def _list_perks(self, chosen):
+        tiers, melee = self._tiers(), self.arsenal.weapons[self.weapon_path]["slot"] == "Melee"
         self.evolutions_label.setVisible(bool(tiers))
         self.transformed.setVisible(bool(tiers) and melee)
         for i, box in enumerate(self.perks):
