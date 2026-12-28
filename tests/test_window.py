@@ -24,7 +24,7 @@ from ducat.data.baro import History
 from ducat.data.fetch import Offline
 from ducat.data.frames import Frames
 from ducat.data.world import Fissure, World
-from ducat.game.log import Death, Mission, read_log
+from ducat.game.log import Death, Mission, Trouble, read_log
 from ducat.ui.pages import PAGES, baro, builds, damage
 from ducat.ui.riven import RivenDialog
 from ducat.ui.settings import SettingsDialog
@@ -105,6 +105,10 @@ class WindowTest(unittest.TestCase):
         c.history.add([Mission("SURVIVAL (Fornax)", "SolNode9", "VoidT4", "MT_SURVIVAL", False, now - 900, now - 60,
                                "done", ["volt-bp"], [Death(now - 100, 500, "Lancer", 30)])])
         c._rebuild()
+
+    @staticmethod
+    def shown(widget):
+        return "\n".join(l.text() for l in widget.findChildren(QLabel) if not l.isHidden())
 
     def visit(self):
         for key, page in self.window.pages.items():
@@ -354,7 +358,7 @@ class WindowTest(unittest.TestCase):
 
         def text():
             app.processEvents()
-            return "\n".join(l.text() for l in page.details.findChildren(QLabel) if not l.isHidden())
+            return self.shown(page.details)
 
         page.table.setCurrentIndex(page.table.filter.index(1, 0))
         for part in ("130%", "Primed Flow +185%", "2 × Tauforged Crimson", "Roar", "in place of Speed", "rank 4 of 10", "80% to Shields",
@@ -371,6 +375,31 @@ class WindowTest(unittest.TestCase):
         for i in range(page.kind.count()):
             page.kind.setCurrentIndex(i)
             app.processEvents()
+        self.assertEqual(self.errors, [])
+
+    def test_a_mission_in_detail(self):
+        self.give_data()
+        c, now = self.controller, int(time.time())
+        c.history.add([
+            Mission("SURVIVAL (Fornax) - Air Time", "TauNode9", "", "MT_SURVIVAL", True, now - 5000, now - 4000, "done", [],
+                    [Death(now - 4100, 500, "Lancer", 30)], "*", 3, mates=["Friend", "Other"], mates_down=2, enemies=1234,
+                    stages=[[0, "MT_SURVIVAL", "FC_GRINEER", 170, 175]], hunters=[[60, 75], [300, 0]], credits=7900, frame="volt"),
+            Mission("SURVIVAL (Fornax) - Air Time", "TauNode9", "", "MT_SURVIVAL", True, now - 9000, now - 8400, "done")])
+        c.history.record([Trouble(now - 4500, "migration", "*", "TauNode9", "")])
+        c.history.set_gains(now - 8000, now - 3000, {}, {"affinity": [["volt", [], 5000]], "credits": 60000, "endo": 0})
+        self.window.show_page("missions")
+        page = self.window.pages["missions"]
+        page.search.setText("other air")
+        self.assertEqual(page.table.shown(), 1)
+        self.assertEqual(page.table.filter.index(0, 3).data(), "170–175")
+        page.table.setCurrentIndex(page.table.filter.index(0, 0))
+        self.spin(lambda: "16:40" in self.shown(page.details))
+        text = self.shown(page.details)
+        for part in ("16:40", "Completed 2 times, 13:20 on average", "Grineer, level 170–175", "1,234", "Killed in 15 seconds",
+                     "Not killed", "7,900", "Moved to another host", "after 8:20", "Friend, Other", "2 times", "After 15:00",
+                     "Affinity earned", "5,000", "+60,000"):
+            self.assertIn(part, text)
+        self.assertNotIn("at best", text)
         self.assertEqual(self.errors, [])
 
     def test_evolutions_follow_the_game(self):

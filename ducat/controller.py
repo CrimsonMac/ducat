@@ -12,7 +12,7 @@ from PyQt6.QtCore import QObject, QStandardPaths, QTimer, pyqtSignal
 
 from .config import Config
 from .core.history import History
-from .core.inventory import Inventory, gained
+from .core.inventory import Inventory, earned, gained
 from .data import catalog, prices, world
 from .data.fetch import Offline
 from .game.keeper import Keeper, kept_logs
@@ -74,6 +74,7 @@ class Controller(QObject):
         self.open_log()
         self.refresh_data()
         self.updater.start()
+        self._read_details()
         if not self._visible:
             self.follow_world()
 
@@ -213,6 +214,16 @@ class Controller(QObject):
 
         self.jobs.run(work, finished)
 
+    def _read_details(self):
+        """Once after an update from 0.7 or older: look up in the kept logs what those did not store."""
+        def finished(_, error):
+            if not error:
+                self.config["mission_details"] = True
+                self.missions_changed.emit()
+
+        if not self.config["mission_details"]:
+            self.import_logs([kept.path for kept in self.kept_logs()], finished)
+
     # The inventory
 
     def read_inventory(self):
@@ -235,7 +246,7 @@ class Controller(QObject):
         snapshot.update(at=at, format=SNAPSHOT_FORMAT)
         self.snapshot = snapshot
         write_file(DATA_DIR / "inventory.json", json.dumps(snapshot, separators=(",", ":")).encode())
-        if before and self.history.set_gains(before["at"], at, gained(before, snapshot)):
+        if before and self.history.set_gains(before["at"], at, gained(before, snapshot), earned(before, snapshot)):
             self.missions_changed.emit()
         self._rebuild()
 

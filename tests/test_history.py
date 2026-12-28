@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ducat.core import missions
 from ducat.core.history import History
+from ducat.core.inventory import earned
 from ducat.game.log import SELF, Death, Mission, Trouble
 
 from .test_advice import CATALOG, PRICES
@@ -54,6 +55,40 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual((len(newest.missions), len(newest.troubles)), (0, 0))
         self.assertEqual((len(first.missions), first.count("host"), first.count("migration")), (1, 1, 1))
         self.assertEqual(missions.by_host(self.history.recent(), self.history.troubles()), [("Friend", 1, 1)])
+
+    def test_details_are_added_to_known_missions(self):
+        self.history.add([mission(1000)])
+        with self.history.db:
+            self.history.db.execute("UPDATE missions SET details = NULL")  # as stored by 0.7
+        self.assertEqual(self.history.recent()[0]["details"], {})
+        self.assertEqual(self.history.add([mission(1000, credits=500)]), 0)
+        self.assertEqual(self.history.recent()[0]["details"], {"credits": 500})
+
+    def test_what_a_mission_earned(self):
+        self.history.add([mission(1000), mission(2000), mission(3000)])
+        before = {"equipment": {"Suits": [["/volt", 10, []], ["/volt", 5, []]], "OperatorAmps": [["/amp", 1, ["/prism"]]]},
+                  "credits": 100, "endo": 50}
+        after = {"equipment": {"Suits": [["/volt", 10, []], ["/volt", 45, []], ["/new", 9, []]],
+                               "OperatorAmps": [["/amp", 101, ["/prism"]]]}, "credits": 90, "endo": 80}
+        got = earned(before, after)
+        self.assertEqual(got, {"affinity": [["/amp", ["/prism"], 100], ["/volt", [], 40]], "credits": -10, "endo": 30})
+        self.history.set_gains(1601, 3601, {}, got)
+        newest, middle, _ = self.history.recent()
+        self.assertEqual((newest["earned"], middle["earned"]), ({**got, "missions": 2}, {}))
+
+    def test_places_occasions_and_stages(self):
+        for name, kind, expected in (("Ooid (Perita) - THE STEEL PATH", "Survival", "Ooid, Perita"), ("Coral  (Perita)", "", "Coral, Perita"),
+                                     ("SURVIVAL (Fornax) - Air Time", "Survival", "Fornax"), ("Mayhem (Fornax)", "Mayhem", "Fornax"),
+                                     ("Elite Sanctuary Onslaught", "", "Elite Sanctuary Onslaught")):
+            self.assertEqual(missions.place(name, kind), expected)
+        self.assertEqual([missions.occasion(n) for n in ("Mot (Void) - SORTIE", "SURVIVAL (Fornax) - Air Time", "Mot (Void)")],
+                         ["Sortie", "Air Time", ""])
+        self.history.add([mission(1000, 900, stages=[[0, "MT_DEFENSE", "FC_MITW", 375, 400], [650, "MT_CAPTURE", "FC_DAZANNAH", 5, 5]])])
+        row = missions.describe(self.history.recent(), CATALOG, PRICES)[0]
+        self.assertTrue(row["type"].startswith("2 stages"))
+        self.assertEqual(row["level"], 400)
+        self.assertEqual([(s.enemies, s.at, s.seconds) for s in missions.stages(row, CATALOG)],
+                         [("Murmur, level 375–400", 0, 650), ("Dazannah, level 5", 650, 250)])
 
     def test_databases_of_older_versions(self):
         with tempfile.TemporaryDirectory() as folder:

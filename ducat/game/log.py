@@ -20,6 +20,8 @@ INTERESTING = re.compile(
     rb"| was downed by |EndOfMatch\.lua: Mission |return to ship: initial sync"
     rb"|UpdateSquadConnection: connection to |JoinSquadSessionCallback|MatchingService::HostSquadSession"
     rb"|InitializeSquadMigration|AddSquadMember: |RemoveSquadMember: "
+    rb"|with MissionInfo:|OnAgentCreated |MISSION_REWARD_CREDITS|persistent enemy| - new avatar: Tenno| with suit: "
+    rb"|\]: /Lotus/Powersuits/\w+/\w+\s*$"
 )
 LINE = re.compile(r"(\d+\.\d+) \w+ \[\w+\]: (.*)", re.S)
 STARTED = re.compile(r"\[UTC: \w+ (\w+ +\d+ [\d:]+ \d{4})\]")
@@ -28,6 +30,13 @@ TIER = re.compile(r'"voidTier"\s*:\s*"(VoidT\d)"')
 JOINED = re.compile(r"host name=(.+?)\s*$")
 TIMED_OUT = re.compile(r"connection to (.+?) timed out")
 SQUAD = re.compile(r"squadCount=(\d+)")
+MEMBER = re.compile(r"SquadMember: (.+?),? (?:mm=|has )")
+# The settings of a mission span many lines without a time, as JSON or in a form of the game's own.
+SETTING = re.compile(rb'\s+"?(missionType|faction|minEnemyLevel|maxEnemyLevel)"?\s*[:=]\s*"?(\w+)')
+SPAWNED = re.compile(r" Spawned (\d+)")
+SUIT = re.compile(r"for: (\w+) with suit: (\w+)")
+NOT_A_FRAME = re.compile(r"/(Operator|PowersuitAbilities|Archwing|EntratiMech)/|Card$|Augment|Passive|Trigger|Upgrade")
+RESET = 20  # the count of enemies falls by a few when some are taken back, and to 0 when an area is left
 SELF = "*"  # stands for the player as host
 ICONS = re.compile("[\ue000-\uf8ff]")  # the game puts platform icons behind player names
 FISSURE = re.compile(r" - (Lith|Meso|Neo|Axi|Requiem|Omnia) Fissure$")
@@ -60,10 +69,23 @@ class Mission:
     deaths: list = field(default_factory=list)
     host: str = ""  # a name, SELF, or "" when the log does not say
     squad: int = 0  # most players at once
+    mates: list = field(default_factory=list)  # names of the others
+    mates_down: int = 0
+    stages: list = field(default_factory=list)  # [seconds from the start, kind, faction, lowest level, highest level]
+    enemies: int = 0  # how many appeared; only a host's log says
+    hunters: list = field(default_factory=list)  # [came, was killed, or 0] in seconds: the Stalker or an Acolyte
+    credits: int = 0  # for completing it
+    frame: str = ""  # last part of the Warframe's internal name, when the log says
 
     @property
     def seconds(self):
         return max(0.0, self.ended - self.started)
+
+    def details(self):
+        """What is known beyond the basics."""
+        found = {name: getattr(self, name) for name in ("mates", "mates_down", "stages", "enemies", "hunters", "credits", "frame")}
+        found["downs"] = [int(death.time - self.started) for death in self.deaths]
+        return {name: value for name, value in found.items() if value}
 
 
 @dataclass
@@ -109,9 +131,20 @@ class LogParser:
         self.active = None
         self.host = ""
         self.squad = 0
+        self.members = []
+        self.settings = None  # of the mission that is loading
+        self._in_settings = False
+        self._suits = []  # Warframes loaded for the next mission
+        self._avatars = set()  # the player's own
+        self._spawned = 0
 
     def feed(self, raw):
         """Events from one raw log line."""
+        if self._in_settings:
+            if raw[:1].isdigit():
+                self._in_settings = False
+            elif found := SETTING.match(raw):
+                self.settings.setdefault(found[1].decode(), found[2].decode())
         if not INTERESTING.search(raw):
             return []
         match = LINE.match(ICONS.sub("", raw.decode("utf-8", "replace")))
@@ -131,9 +164,11 @@ class LogParser:
             mission = self.pending or self.active
             if tier and mission and not mission.tier:
                 mission.tier = tier[1]
+            if "with MissionInfo:" in text:
+                self.settings, self._in_settings = {}, True
         elif "Cached mission name=" in text:
             found = CACHED.search(text)
-            self.pending = None
+            self.pending, self.settings, self._suits = None, None, []
             if found and not is_place(found[2], found[1]):
                 name, steel, _ = found[1].partition(" - THE STEEL PATH")
                 fissure = FISSURE.search(name)
@@ -144,6 +179,15 @@ class LogParser:
             self.host = found[1] if found else ""
         elif "HostSquadSession" in text:
             self.host = SELF
+        elif "with MissionInfo:" in text:
+            self.settings, self._in_settings = {}, True
+        elif text.startswith("/Lotus/Powersuits/"):
+            if not NOT_A_FRAME.search(text.strip()):
+                self._suits.append(text.strip().rpartition("/")[2])
+        elif " - new avatar: " in text:
+            who, _, avatar = text.strip().partition(" - new avatar: ")
+            if who == self.player:
+                self._avatars.add(avatar)
         elif "SquadMember: " in text:
             self._count(text)
         elif "InitializeSquadMigration" in text:
@@ -167,7 +211,8 @@ class LogParser:
         if found:
             stamp = " ".join(found[1].split())
             self.epoch = calendar.timegm(time.strptime(stamp, "%b %d %H:%M:%S %Y")) - offset
-        self.pending, self.host, self.squad = None, "", 0
+        self.pending, self.host, self.squad, self.members = None, "", 0, []
+        self.settings, self._in_settings, self._suits, self._avatars = None, False, [], set()
         return events + [GameStarted(self.epoch)]
 
     def _count(self, text):
@@ -176,6 +221,19 @@ class LogParser:
             self.squad = int(found[1])
             if self.active:
                 self.active.squad = max(self.active.squad, self.squad)
+        name = MEMBER.search(text)
+        if name:
+            if self.squad == 1 and "AddSquadMember" in text:
+                self.members = []  # a new squad
+            if "AddSquadMember" in text and name[1] not in self.members:
+                self.members.append(name[1])
+            elif "RemoveSquadMember" in text and name[1] in self.members:
+                self.members.remove(name[1])
+            self._know_mates()
+
+    def _know_mates(self):
+        if self.active:
+            self.active.mates += [name for name in self.members if name != self.player and name not in self.active.mates]
 
     def _trouble(self, now, kind, who):
         place = self.active or Mission("")
@@ -193,8 +251,9 @@ class LogParser:
 
     def _begin(self, now, kind):
         if self.active:
-            # A host migration restarts the same mission; keep counting it as one.
+            # A host migration restarts the same mission, and some have several stages; keep counting them as one.
             if self.pending is None:
+                self._stage(now, kind)
                 return []
             events = self._finish("left")
         else:
@@ -203,11 +262,36 @@ class LogParser:
             self.active, self.pending = self.pending, None
             self.active.kind, self.active.started = kind, now
             self.active.host, self.active.squad = self.host, max(1, self.squad)
+            self._avatars, self._spawned = set(), 0
+            if self.squad <= 1 and len(set(self._suits)) == 1:
+                self.active.frame = self._suits[0]  # in a squad there is no telling whose it is
+            self._know_mates()
+            self._stage(now, kind)
         return events
+
+    def _stage(self, now, kind):
+        info, self.settings = self.settings, None
+        if not info:
+            return
+        low, high = (int(info.get(key, 0)) for key in ("minEnemyLevel", "maxEnemyLevel"))
+        stage = [info.get("missionType", kind), info.get("faction", ""), low, high]
+        if not self.active.stages or self.active.stages[-1][1:] != stage:
+            self.active.stages.append([int(now - self.active.started), *stage])
+
+    def _count_enemies(self, text):
+        """The game counts up for as long as an area is loaded."""
+        found = SPAWNED.search(text)
+        count = int(found[1]) if found else 0
+        if count < self._spawned - RESET:
+            self._spawned = 0
+        self.active.enemies += max(0, count - self._spawned)
+        self._spawned = max(self._spawned, count)
 
     def _during(self, now, text):
         mission = self.active
-        if "gets reward /" in text:
+        if "OnAgentCreated " in text:
+            self._count_enemies(text)
+        elif "gets reward /" in text:
             mission.rewards.append(item_path(text.rpartition("gets reward ")[2]))
         elif " was downed by " in text:
             found = DOWNED.match(text)
@@ -215,6 +299,19 @@ class LogParser:
                 mission.deaths.append(Death(
                     now, int(found["damage"].replace(",", "")),
                     found["source"] or "", int(found["level"] or 0)))
+            elif found and found["who"] in mission.mates:
+                mission.mates_down += 1
+        elif "MISSION_REWARD_CREDITS" in text:
+            mission.credits += int(re.sub(r"\D", "", text.rpartition(":")[2]) or 0)
+        elif "persistent enemy" in text:
+            if "spawned" in text:
+                mission.hunters.append([int(now - mission.started), 0])
+            elif "killed" in text and mission.hunters:
+                mission.hunters[-1][1] = int(now - mission.started)
+        elif " with suit: " in text:
+            found = SUIT.search(text)
+            if found and found[1] in self._avatars:
+                mission.frame = mission.frame or found[2]
         elif "EndOfMatch.lua: Mission " in text:
             mission.result = "done" if "Succeeded" in text else "failed"
             mission.ended = now

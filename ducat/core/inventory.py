@@ -168,6 +168,23 @@ class Inventory:
         return all(self.stacks.get(path, 0) + self.owned.get(path, 0) >= count for path, count in recipe["in"])
 
 
+def earned(before, after):
+    """Affinity by item, as [[path, parts, affinity], ...] with most first, and how credits and endo changed."""
+    def totals(snapshot):
+        found = {}
+        for entries in snapshot.get("equipment", {}).values():
+            for path, affinity, parts in entries:
+                key = (path, tuple(parts))
+                found[key] = found.get(key, 0) + affinity
+        return found
+
+    had = totals(before)
+    more = [[path, list(parts), now - had[path, parts]] for (path, parts), now in totals(after).items()
+            if now > had.get((path, parts), now)]
+    return {"affinity": sorted(more, key=lambda entry: -entry[2]),
+            **{key: after.get(key, 0) - before.get(key, 0) for key in ("credits", "endo")}}
+
+
 def gained(before, after):
     """{path: count} that is in one snapshot and not yet in the other."""
     out = {}

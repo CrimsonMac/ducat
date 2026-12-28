@@ -22,6 +22,7 @@ DEFAULTS = {
     "hidden_tasks": [],
     "modded_weapons": False,  # the damage calculator lists only weapons with mods on them
     "builds": {},  # what was last entered in the damage calculator, by weapon
+    "mission_details": False,  # whether the kept logs were read again for what versions before 0.8 did not store
 }
 
 

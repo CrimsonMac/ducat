@@ -51,6 +51,80 @@ class LogTest(unittest.TestCase):
         mission = run(HEADER, text)[-1]
         self.assertEqual((mission.name, mission.steel_path, mission.result), ("Munio (Deimos)", True, "left"))
 
+    def test_details_as_host(self):
+        text = """\
+13.0 Sys [Info]: Logged in Tenno\ue000
+90.0 Net [Info]: AddSquadMember: Tenno\ue000, mm=1, squadCount=1
+100.0 Script [Info]: ThemedSquadOverlay.lua: Cached mission name=VOID CASCADE (Fornax) - THE STEEL PATH (TauNode104)
+105.0 Script [Info]: ThemedSquadOverlay.lua: Host loading {"difficulty":0.5,"name":"TauNode104_Hard"} with MissionInfo:
+info={
+    missionType=MT_VOID_CASCADE
+    faction=FC_TAU_SENTIENT
+    minEnemyLevel=170
+    maxEnemyLevel=175
+    vipAgent=
+}
+
+105.1 Game [Info]: /Lotus/Powersuits/Operator/AdultOperatorSuit
+105.1 Game [Info]: /Lotus/Powersuits/Paladin/PaladinPrime
+105.1 Game [Info]: /Lotus/Powersuits/Paladin/SmiteAugmentCard
+110.0 Game [Info]: OnStateStarted, mission type=MT_VOID_CASCADE
+120.0 AI [Info]: OnAgentCreated /Npc/TscSoldatoAgent5 Live 4 Spawned 100 Ticking 4
+121.0 AI [Info]: OnAgentCreated /Npc/TscSoldatoAgent6 Live 4 Spawned 95 Ticking 4
+122.0 AI [Info]: OnAgentCreated /Npc/TscSoldatoAgent7 Live 4 Spawned 101 Ticking 4
+130.0 Script [Info]: LotusGameRules.lua: spawned persistent enemy!
+140.0 Script [Info]: LotusGameRules.lua: persistent enemy was killed!
+150.0 AI [Info]: OnAgentCreated /Npc/TscSoldatoAgent8 Live 1 Spawned 0 Ticking 1
+151.0 AI [Info]: OnAgentCreated /Npc/TscSoldatoAgent9 Live 2 Spawned 7 Ticking 2
+160.0 Script [Info]: EndOfMatch.lua: NotifyTagMultiple(MISSION_REWARD_CREDITS): 27900
+161.0 Script [Info]: EndOfMatch.lua: Mission Succeeded
+170.0 Script [Info]: Background.lua: return to ship: initial sync"""
+        mission = run(HEADER, text)[-1]
+        self.assertEqual(mission.details(), {"stages": [[0, "MT_VOID_CASCADE", "FC_TAU_SENTIENT", 170, 175]], "enemies": 108,
+                                             "hunters": [[20, 30]], "credits": 27900, "frame": "PaladinPrime"})
+
+    def test_details_as_guest(self):
+        text = """\
+13.0 Sys [Info]: Logged in Tenno\ue000
+90.0 Net [Info]: AddSquadMember: Old Friend, mm=9, squadCount=2
+91.0 Net [Info]: AddSquadMember: Tenno\ue000, mm=1, squadCount=1
+92.0 Net [Info]: AddSquadMember: Some One\ue000, mm=2, squadCount=2
+93.0 Net [Info]: AddSquadMember: Gone, mm=3, squadCount=3
+94.0 Net [Info]: RemoveSquadMember: Gone has been removed from the squad , squadCount=2
+100.0 Script [Info]: ThemedSquadOverlay.lua: Cached mission name=Deep Archimedea (Deimos) (SolNode715)
+105.0 Sys [Info]: Client loaded {"name":"SolNode1"} with MissionInfo:
+{
+    "missionType" : "MT_DEFENSE",
+    "faction" : "FC_MITW",
+    "missionReward" : {
+        "credits" : 0
+    },
+    "minEnemyLevel" : 375,
+    "maxEnemyLevel" : 400
+}
+106.0 Game [Info]: OnStateStarted, mission type=MT_DEFENSE
+107.0 Game [Info]: Tenno\ue000 - new avatar: TennoAvatar12
+108.0 Script [Info]: LaunchAction.lua: Starting grapple for: TennoAvatar13 with suit: MagPrime, from here
+109.0 Script [Info]: LaunchAction.lua: Starting grapple for: TennoAvatar12 with suit: NovaPrime, from here
+120.0 Net [Info]: AddSquadMember: Late, mm=4, squadCount=3
+126.0 Game [Info]: Some One\ue000 was downed by 10 / 9 damage from a Butcher using a SawMeleeWeapon
+127.0 Game [Info]: Wyrm Prime was downed by 10 / 9 damage from a Butcher using a SawMeleeWeapon
+136.0 Game [Info]: Tenno\ue000 was downed by 10 / 9 damage from a Butcher using a SawMeleeWeapon
+200.0 Sys [Info]: Client loaded {"name":"SolNode2"} with MissionInfo:
+{
+    "missionType" : "MT_ALCHEMY",
+    "faction" : "FC_MITW",
+    "minEnemyLevel" : 375,
+    "maxEnemyLevel" : 400
+}
+206.0 Game [Info]: OnStateStarted, mission type=MT_ALCHEMY
+207.0 Game [Info]: OnStateStarted, mission type=MT_ALCHEMY
+300.0 Script [Info]: Background.lua: return to ship: initial sync"""
+        mission = run(HEADER, text)[-1]
+        self.assertEqual(mission.details(), {
+            "mates": ["Some One", "Late"], "mates_down": 1, "frame": "NovaPrime", "downs": [30],
+            "stages": [[0, "MT_DEFENSE", "FC_MITW", 375, 400], [100, "MT_ALCHEMY", "FC_MITW", 375, 400]]})
+
     def test_garbled_lines(self):
         self.assertEqual(run(".3913.338 Sys [Info]: SyncOnInventoryResults, body size=1", "\x00\xff return to ship: initial sync"), [])
         self.assertEqual([e for e in run(HEADER, "1.0 Sys [Info]: OnInventoryResults, body size=") if isinstance(e, Sync)][0].size, 0)

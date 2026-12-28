@@ -9,26 +9,77 @@ from ..game.log import SELF
 from . import advice
 
 WEEK = 7 * 86400
+FACTIONS = {"FC_INFESTATION": "Infested", "FC_MITW": "Murmur", "FC_TAU_SENTIENT": "Sentient"}
+# Those that go on for as long as the squad stays
+ENDLESS = ("MT_SURVIVAL", "MT_DEFENSE", "MT_ARTIFACT", "MT_EXCAVATE", "MT_TERRITORY", "MT_VOID_CASCADE", "MT_CORRUPTION",
+           "MT_ALCHEMY", "MT_ENDLESS_CAPTURE", "MT_ENDLESS_EXTERMINATION", "MT_ENDLESS_DUVIRI", "MT_LANDSCAPE")
+MIXED = ("MT_ENDLESS_EXTERMINATION", "MT_ENDLESS_DUVIRI")  # the log names one faction, but they change
 
 
-def place(name):
-    """Places the export does not know are logged as "SURVIVAL (Fornax)"; the type is shown elsewhere."""
-    kind, _, rest = name.partition(" (")
-    return rest.partition(")")[0] or (kind.title() if kind.isupper() else kind)
+def place(name, kind=""):
+    """Places the export does not know are logged as "Ooid (Perita)", or as "SURVIVAL (Fornax)" when they have no
+    name. The type of mission is shown elsewhere."""
+    own, _, rest = name.partition(" (")
+    own, planet = own.strip(), rest.partition(")")[0]
+    if not planet:
+        return own.title() if own.isupper() else own
+    return planet if own.isupper() or own.casefold() == kind.casefold() else f"{own}, {planet}"
 
 
-def title(node, name, catalog):
+def title(node, name, catalog, kind=""):
     known, planet, _ = catalog.node(node) if node else ("", "", "")
-    return f"{known}, {planet}" if known and planet else place(name)
+    return f"{known}, {planet}" if known and planet else place(name, kind)
+
+
+def occasion(name):
+    """What a mission was part of: "Sortie", "Arbitration", "Alert", the name of a bounty."""
+    extra = name.rpartition(") - ")[2] if ") - " in name else ""
+    return extra.title() if extra.isupper() else extra
+
+
+def faction(code):
+    return FACTIONS.get(code) or code.removeprefix("FC_").replace("_", " ").title()
+
+
+def levels(low, high):
+    return f"{low}–{high}" if low != high else str(low)
+
+
+@dataclass
+class Stage:
+    name: str
+    enemies: str  # "Grineer, level 50–60", as far as it is known
+    at: int  # seconds after the mission began
+    seconds: int
+
+
+def stages(m, catalog):
+    found = m["details"].get("stages", ())
+    ends = [stage[0] for stage in found[1:]] + [m["seconds"]]
+    result = []
+    for (at, kind, side, low, high), end in zip(found, ends):
+        enemies = [faction(side)] if side and kind not in MIXED else []
+        enemies += [f"level {levels(low, high)}"] if high else []
+        result.append(Stage(catalog.kinds.get(kind) or catalog.node("", kind)[2], ", ".join(enemies), at, max(0, end - at)))
+    return result
+
+
+def same_again(m, rows):
+    """Completed missions of this type at the same place, this one included."""
+    return [other for other in rows if other["result"] == "done" and all(
+        other[key] == m[key] for key in ("node", "name", "kind", "steel", "tier"))]
 
 
 def describe(rows, catalog, prices):
-    """Add title, kind_name, type, seconds and value to rows of the history."""
+    """Add title, kind_name, type, level, seconds and value to rows of the history."""
     for m in rows:
         kind = catalog.kinds.get(m["kind"]) or catalog.node(m["node"], m["kind"])[2]
-        m["title"] = title(m["node"], m["name"], catalog)
+        m["title"] = title(m["node"], m["name"], catalog, kind)
         m["kind_name"] = kind or "Unknown"
-        m["type"] = ", ".join(x for x in (kind, ERAS.get(m["tier"]), "Steel Path" if m["steel"] else "") if x)
+        several = len(m["details"].get("stages", ()))
+        m["type"] = ", ".join(x for x in (f"{several} stages" if several > 1 else kind, ERAS.get(m["tier"]), "Steel Path" if m["steel"] else "",
+                                          occasion(m["name"])) if x)
+        m["level"] = max((stage[4] for stage in m["details"].get("stages", ())), default=0)
         m["seconds"] = max(0, m["ended"] - m["started"])
         m["value"] = sum(advice.fair_price(prices, catalog.price_name(path)) for path in m["rewards"])
     return rows

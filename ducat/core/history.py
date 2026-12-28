@@ -10,7 +10,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS missions (
     started INTEGER, node TEXT, name TEXT, kind TEXT, tier TEXT, steel INTEGER,
     ended INTEGER, result TEXT, rewards TEXT, deaths TEXT, gains TEXT DEFAULT '{}',
-    host TEXT, squad INTEGER,
+    host TEXT, squad INTEGER, details TEXT, earned TEXT,
     PRIMARY KEY (started, node)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sessions (started INTEGER PRIMARY KEY, ended INTEGER);
@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS troubles (
     PRIMARY KEY (time, kind, who)
 ) WITHOUT ROWID;
 """
-ADDED = (("host", "TEXT"), ("squad", "INTEGER"))  # missing in databases of version 0.2 and older
+# Missing in databases of version 0.2 and older, and of version 0.7 and older
+ADDED = (("host", "TEXT"), ("squad", "INTEGER"), ("details", "TEXT"), ("earned", "TEXT"))
 
 
 class History:
@@ -40,18 +41,18 @@ class History:
 
     def add(self, missions):
         """Store missions. One that is known already is replaced only by a longer record of it, which
-        happens with logs copied halfway. Returns how many are new."""
+        happens with logs copied halfway, or by one with details it lacks. Returns how many are new."""
         before = self._missions()
         with self.db:
             self.db.executemany(
-                "INSERT INTO missions (started, node, name, kind, tier, steel, ended, result, rewards, deaths, host, squad)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (started, node) DO UPDATE SET"
+                "INSERT INTO missions (started, node, name, kind, tier, steel, ended, result, rewards, deaths, host, squad,"
+                " details) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (started, node) DO UPDATE SET"
                 " ended = excluded.ended, result = excluded.result, rewards = excluded.rewards,"
-                " deaths = excluded.deaths, host = excluded.host, squad = excluded.squad"
-                " WHERE excluded.ended > ended OR (excluded.ended = ended AND host IS NULL)",
+                " deaths = excluded.deaths, host = excluded.host, squad = excluded.squad, details = excluded.details"
+                " WHERE excluded.ended > ended OR (excluded.ended = ended AND (host IS NULL OR details IS NULL))",
                 [(int(m.started), m.node, m.name, m.kind, m.tier, int(m.steel_path), int(m.ended), m.result,
                   json.dumps(m.rewards), json.dumps([[d.source, d.level, d.damage] for d in m.deaths]),
-                  m.host, m.squad)
+                  m.host, m.squad, json.dumps(m.details()))
                  for m in missions])
         return self._missions() - before
 
@@ -71,16 +72,20 @@ class History:
             with self.db:
                 self.db.execute("UPDATE sessions SET ended = MAX(ended, ?) WHERE started = ?", (int(now), int(started)))
 
-    def set_gains(self, after, until, gains):
-        """Credit what appeared between two inventories to the last mission between them."""
+    def set_gains(self, after, until, gains, earned=None):
+        """Credit what appeared between two inventories to the last mission between them.
+
+        earned: affinity, credits and endo; the number of missions they come from is added."""
         row = self.db.execute(
             "SELECT started, node FROM missions WHERE ended > ? AND ended <= ? ORDER BY ended DESC LIMIT 1",
             (int(after), int(until) + 1)).fetchone()
         if not row:
             return False
+        count = self.db.execute("SELECT COUNT(*) FROM missions WHERE ended > ? AND ended <= ?",
+                                (int(after), int(until) + 1)).fetchone()[0]
         with self.db:
-            self.db.execute("UPDATE missions SET gains = ? WHERE started = ? AND node = ?",
-                            (json.dumps(gains), row["started"], row["node"]))
+            self.db.execute("UPDATE missions SET gains = ?, earned = ? WHERE started = ? AND node = ?",
+                            (json.dumps(gains), json.dumps({**(earned or {}), "missions": count}), row["started"], row["node"]))
         return True
 
     def import_logs(self, paths):
@@ -99,7 +104,8 @@ class History:
     def recent(self, limit=5000):
         rows = self.db.execute("SELECT * FROM missions ORDER BY started DESC LIMIT ?", (limit,)).fetchall()
         return [{**dict(r), "rewards": json.loads(r["rewards"]), "deaths": json.loads(r["deaths"]),
-                 "gains": json.loads(r["gains"])} for r in rows]
+                 "gains": json.loads(r["gains"]), "details": json.loads(r["details"] or "{}"),
+                 "earned": json.loads(r["earned"] or "{}")} for r in rows]
 
     def sessions(self):
         return [dict(r) for r in self.db.execute("SELECT * FROM sessions ORDER BY started DESC")]

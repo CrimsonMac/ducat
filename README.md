@@ -23,7 +23,7 @@ There is no overlay, no account and no browser engine. It sits in the tray and w
 - **Mastery.** What is missing, ready to build, not at max rank or mastered. Select an item to see its parts, what you have, and which of your relics contain the rest.
 - **Baro.** What Baro Ki'Teer sells now, which of it you miss, what sells on for good platinum, and when he brought each thing before, back to his first visits.
 - **Builds.** Every build on your Warframes, companions and weapons, searchable by the mods in it. For a Warframe you see what it adds up to: health, shields, armor, energy, ability strength, duration, range and efficiency, and which mod, arcane or Archon Shard each part comes from.
-- **Missions.** A history of your missions with the time, result, relic rewards, what was new in your inventory afterwards, and what downed you. The game erases its log at every launch; Ducat keeps this part.
+- **Missions.** A history of your missions: the enemies and their level, how long each stage took and how that compares with your other runs, who was in the squad, what downed you and when, visits of the Stalker or an Acolyte, relic rewards, the affinity your gear earned, and what was new in your inventory afterwards. The game erases its log at every launch; Ducat keeps this part.
 - **Statistics.** Time, success and platinum per hour by mission type, week by week, plus your relic rewards and what downs you most.
 - **Connection.** For every session: how often the host stopped answering, squadmates you lost as host, and host changes, with the time and the mission. It also counts them by host.
 - **Damage.** Pick a weapon, its mods and an enemy, and see how long a kill takes on weak points and on the body, for every way the weapon can attack, Incarnon forms and melee stances included. Below that, the page takes the build apart: what multiplies what, which mod adds how much, what gets in the way of what, and where the damage comes from. The builds on your own weapons are loaded from your inventory.
@@ -100,6 +100,8 @@ Start Ducat and press **Connect inventory** on the Today page. Then start Warfra
 - **Notes** says when bonuses count that you do not have all the time, and lists what Ducat leaves out. Mods it cannot count are always listed there. **Count temporary bonuses** turns the first kind off.
 - Set bonuses count the pieces on this weapon only. Enter Warframe abilities under **Buffs from Warframes and others**.
 
+**Missions.** Everything comes from the game's log and from comparing your inventory before and after, so some of it is not always there. The number of enemies is only in the log of the host. Your Warframe is only named when you play alone or use the Parazon's grapple; the list of affinity shows your gear in any case. The game does not log kills or damage. If it sends no inventory between two missions, what they brought is shown together with the last one. The names of your squadmates are stored on your computer only.
+
 **Builds.** The stats of a Warframe are the ones it has all the time, at rank 30. Mods and arcanes that need something to happen first, like Molt Augmented or Growing Power, are named below the stats instead. So is a Helminth Invigoration. The energy next to an ability is what casting it costs with this build. Companions, archwings and Necramechs are listed with their mods, without stats.
 
 **Keys.** Ctrl+1 to Ctrl+9 and Ctrl+0 open the first ten pages, Ctrl+F searches, Ctrl+S saves a copy of the log.
@@ -166,7 +168,7 @@ Run the tests with `python3 -m unittest discover -s tests -t .`
 
 ## Compatibility and testing
 
-Version 0.7.0 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages. Every change is tested automatically on Ubuntu and Windows.
+Version 0.8.0 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages. Every change is tested automatically on Ubuntu and Windows.
 
 - The log reader was tested on logs from real sessions.
 - The inventory reader works with the game itself, on the system above. Sorting out which tasks are done and which mods are on your weapons was checked with that inventory too.

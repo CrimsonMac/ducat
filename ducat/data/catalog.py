@@ -163,6 +163,11 @@ class Catalog:
         item = self.items.get(path)
         return item["n"] if item else self.names.get(path) or spelled(path)
 
+    def warframe(self, end):
+        """The name of a Warframe from the last part of its path, which is all the log has."""
+        return next((item["n"] for path, item in self.items.items() if item["k"] == "Warframe" and path.endswith("/" + end)),
+                    spelled(end))
+
     def price_name(self, path):
         return self.items.get(path, {}).get("p")
 
