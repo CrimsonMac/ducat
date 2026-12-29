@@ -20,8 +20,9 @@ What the game's own exports leave out about weapons and Warframes, for the Damag
 - `per_status`: how bonuses for each status type on the enemy count for an attack
 - `incarnon`: attacks in both forms and the evolutions, with what they do in the terms of Ducat's calculator
 - `frames`: health, shields, armor and energy a Warframe gains until rank 30, for those that differ from the usual 100, 100, 0 and 50
+- `new`: which kind of weapon the newest ones are, until the export Ducat uses has them
 
-It comes from the [WARFRAME Wiki](https://wiki.warframe.com/) and its contributors: the pages of the weapons, stances and Incarnon Genesis adapters, the page about Condition Overload, and the wiki's weapon, stance and Warframe modules, as of 28 December 2026. It was turned into this shorter form.
+It comes from the [WARFRAME Wiki](https://wiki.warframe.com/) and its contributors: the pages of the weapons, stances and Incarnon Genesis adapters, the page about Condition Overload, and the wiki's weapon, stance and Warframe modules, as of 29 December 2026. It was turned into this shorter form.
 
 ## License
 
