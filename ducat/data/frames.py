@@ -7,14 +7,13 @@ is opened.
 """
 
 import json
-import lzma
 import re
 
 from ..paths import CACHE_DIR, write_file
 from . import armory
-from .arsenal import part, published
 from .catalog import DAY, EXPORT, tidy
 from .fetch import Offline, cached
+from .official import part, published
 
 PARTS = ("ExportUpgrades", "ExportRelicArcane", "ExportWarframes")
 FORMAT = 1
@@ -118,7 +117,7 @@ def load_export():
             return old
         upgrades = part(names[0])
         arcanes, warframes = part(names[1], PARTS[1]), part(names[2])
-    except (Offline, StopIteration, lzma.LZMAError, ValueError, KeyError) as error:
+    except (Offline, ValueError, KeyError) as error:
         if old:
             return old
         raise Offline(str(error)) from None

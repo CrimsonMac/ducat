@@ -9,7 +9,8 @@ from ducat.core.enemies import ENEMIES, FACTIONS, Enemy, Toughness, armor_lets_t
 from ducat.core.kill import shots, simulate
 from ducat.core.modes import modes_of, perk_bonuses, stances_for
 from ducat.data.armory import Armory
-from ducat.data.arsenal import Arsenal, effects_at, read_arcanes, read_attacks, read_effects, read_mods, unpack
+from ducat.data.arsenal import Arsenal, effects_at, read_arcanes, read_attacks, read_effects, read_mods
+from ducat.data.official import unpack
 from ducat.data.cards import EFFECTS, LEFT_OUT, NEEDS, set_bonuses
 
 DUMMY = Enemy("Dummy", "None", 1, 1000)

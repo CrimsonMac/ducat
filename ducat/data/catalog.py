@@ -1,7 +1,9 @@
 """Item, recipe and relic data, condensed from the public game export.
 
 The export is 10 MB of JSON, most of it unused here. It is boiled down once per
-game update to one small file, which is all that is loaded afterwards.
+game update to one small file, which is all that is loaded afterwards. It can be
+weeks behind the game, so what it lacks is filled in from Warframe's own export,
+which is always current but says less.
 """
 
 import json
@@ -9,7 +11,8 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 
 from ..paths import CACHE_DIR, write_file
-from .fetch import cached
+from .fetch import Offline, cached
+from .official import parts, published
 
 EXPORT = "https://raw.githubusercontent.com/calamity-inc/warframe-public-export-plus/senpai/"
 MARKET_ITEMS = "https://api.warframe.market/v2/items"
@@ -18,13 +21,19 @@ FILES = ("dict.en", "ExportRecipes", "ExportWeapons", "ExportWarframes", "Export
          "ExportRegions", "ExportNightwave", "ExportCustoms", "ExportFlavour", "ExportGear", "ExportKeys")
 # Only their names are used, for things that are neither gear nor resources.
 NAMED = ("ExportResources", "ExportCustoms", "ExportFlavour", "ExportGear", "ExportKeys")
+# The same in Warframe's own export
+OWN = ("ExportResources", "ExportWeapons", "ExportWarframes", "ExportSentinels", "ExportUpgrades", "ExportRelicArcane",
+       "ExportRecipes", "ExportCustoms", "ExportFlavour", "ExportGear", "ExportKeys", "ExportDrones", "ExportSortieRewards")
+OWN_NAMED = ("ExportCustoms", "ExportFlavour", "ExportGear", "ExportKeys", "ExportDrones", "ExportOther", "ExportAvionics",
+             "ExportRailjackWeapons", "ExportFocusUpgrades")
 # Sold by Baro, and named nowhere.
 NAMES = {"/Lotus/Types/BoosterPacks/BaroTreasureBox": "Void Surplus",
          "/Lotus/Types/Keys/MummyQuestKeyBlueprint": "Sands of Inaros Blueprint"}
 DAY = 86400
-FORMAT = 4
+FORMAT = 5
 
 QUALITY = {"VPQ_BRONZE": "Intact", "VPQ_SILVER": "Exceptional", "VPQ_GOLD": "Flawless", "VPQ_PLATINUM": "Radiant"}
+QUALITIES = {"Bronze": "VPQ_BRONZE", "Silver": "VPQ_SILVER", "Gold": "VPQ_GOLD", "Platinum": "VPQ_PLATINUM"}
 MASTERABLE = {
     "Suits": "Warframe", "LongGuns": "Primary", "Pistols": "Secondary", "Melee": "Melee",
     "SpaceSuits": "Archwing", "SpaceGuns": "Archgun", "SpaceMelee": "Archmelee",
@@ -34,6 +43,8 @@ MASTERABLE = {
 # Only one part of a modular weapon carries its mastery.
 MASTERY_PARTS = {"LWPT_BLADE", "LWPT_GUN_BARREL", "LWPT_AMP_OCULUS", "LWPT_MOA_HEAD", "LWPT_ZANUKA_HEAD",
                  "LWPT_HB_DECK"}
+# Warframe's own export does not say what is a part of a modular weapon, except by its folder.
+MODULAR = re.compile(r"/(OperatorAmplifiers|InfKitGun|SUModular\w+|ModularMelee\w*)/")
 
 
 def tidy(name, shortest=5):
@@ -47,7 +58,45 @@ def spelled(path):
     return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", path.rpartition("/")[2])
 
 
-def condense(raw):
+def fill_in(raw, own):
+    """Add what only Warframe's own export has. Its entries hold their name itself instead of a key for it."""
+    text = raw["dict.en"]
+
+    def add(source, entry, **more):
+        path = entry["uniqueName"]
+        if path not in raw[source]:
+            if entry.get("name"):
+                text[entry["name"]] = entry["name"]
+            raw[source][path] = {**entry, **more}
+
+    for source in ("ExportResources", "ExportSentinels", "ExportUpgrades", "ExportWarframes"):
+        for entry in own.get(source, ()):
+            add(source, entry)
+    for entry in own.get("ExportWeapons", ()):
+        add("ExportWeapons", entry, **({"partType": "?"} if MODULAR.search(entry["uniqueName"]) else {}))
+    for entry in own.get("ExportRecipes", ()):
+        add("ExportRecipes", entry)
+    for source in OWN_NAMED:
+        for entry in own.get(source, ()):
+            add(source if source in NAMED else "ExportGear", entry)
+    vaulted = {entry["i18n"]["en"]["name"]: entry.get("vaulted") for entry in raw["market"]["data"]}
+    for entry in own.get("ExportRelicArcane", ()):
+        path, rewards = entry["uniqueName"], entry.get("relicRewards")
+        if not rewards:
+            add("ExportArcanes", entry)
+            continue
+        quality = next((code for end, code in QUALITIES.items() if path.endswith(end)), None)
+        era, _, name = entry["name"].removesuffix(" Relic").partition(" ")
+        if quality and name and path not in raw["ExportRelics"]:
+            raw["ExportRelics"][path] = {"era": era, "category": name, "quality": quality, "rewardManifest": path,
+                                         "vaultedAt": vaulted.get(entry["name"])}
+            raw["ExportRewards"][path] = [[{"type": r["rewardName"], "itemCount": r.get("itemCount", 1), "rarity": r["rarity"]}
+                                           for r in rewards]]
+
+
+def condense(raw, own=None):
+    if own:
+        fill_in(raw, own)
     text = raw["dict.en"]
     items, recipes, relics = {}, {}, {}
 
@@ -75,14 +124,20 @@ def condense(raw):
                 cap=r.get("maxLevelCap"), mr=r.get("masteryReq"), d=r.get("primeSellingPrice"),
                 frame=1 if source != "ExportWeapons" else 0)
 
+    names = dict(NAMES)
+    for source in NAMED:
+        for path, r in raw[source].items():
+            if path not in items and (name := tidy(text.get(r.get("name"), ""))):
+                names[path] = name
+
     for path, r in raw["ExportRecipes"].items():
         recipes[path] = {
             "r": r["resultType"], "num": r.get("num", 1), "cr": r.get("buildPrice", 0),
             "t": r.get("buildTime", 0),
             "in": [[i["ItemType"], i["ItemCount"]] for i in r.get("ingredients", ())],
         }
-        made = items.get(r["resultType"])
-        name = tidy(text.get(r.get("name"), "")) or (made and made["n"] + " Blueprint")
+        made = items[r["resultType"]]["n"] if r["resultType"] in items else names.get(r["resultType"])
+        name = tidy(text.get(r.get("name"), "")) or (made and made + " Blueprint")
         if name:
             items[path] = {"n": name, "k": "Blueprint"}
             if r.get("primeSellingPrice"):
@@ -113,12 +168,6 @@ def condense(raw):
             item["n"], item["k"] = name, "Prime part"
     for path, relic in relics.items():
         items[path]["p"] = f"{relic['n']} Relic"
-
-    names = dict(NAMES)
-    for source in NAMED:
-        for path, r in raw[source].items():
-            if path not in items and (name := tidy(text.get(r.get("name"), ""))):
-                names[path] = name
 
     nodes = {}
     for node, r in raw["ExportRegions"].items():
@@ -156,6 +205,7 @@ class Catalog:
         self.names = data.get("names", {})  # of things that are not in items
         self.acts = data.get("acts", {})
         self.made_by = {}
+        self._spelling = {}
         for blueprint, recipe in self.recipes.items():
             self.made_by.setdefault(recipe["r"], blueprint)
 
@@ -167,6 +217,13 @@ class Catalog:
         """The name of a Warframe from the last part of its path, which is all the log has."""
         return next((item["n"] for path, item in self.items.items() if item["k"] == "Warframe" and path.endswith("/" + end)),
                     spelled(end))
+
+    def spell(self, name):
+        """The usual spelling of gear the game wrote in capitals."""
+        if not self._spelling:
+            self._spelling = {item["n"].casefold(): item["n"] for item in self.items.values()
+                              if item["k"] in MASTERABLE.values()}
+        return self._spelling.get(name.casefold()) or tidy(name)
 
     def price_name(self, path):
         return self.items.get(path, {}).get("p")
@@ -186,18 +243,31 @@ class Catalog:
 
 def load(max_age=DAY):
     """The catalog, rebuilt when the game export or the market list changed."""
-    condensed = CACHE_DIR / "catalog.json"
+    condensed, old = CACHE_DIR / "catalog.json", None
     jobs = {name: (EXPORT + name + ".json", f"export/{name}.json", max_age) for name in FILES}
     jobs["market"] = (MARKET_ITEMS, "export/market.json", max_age)
     with ThreadPoolExecutor(6) as pool:
         found = dict(zip(jobs, pool.map(lambda job: cached(*job), jobs.values())))
-    if condensed.exists() and not any(changed for _, changed in found.values()):
-        try:
-            data = json.loads(condensed.read_bytes())
-            if data.get("format") == FORMAT:
-                return Catalog(data)
-        except ValueError:
-            pass
-    data = condense({name: json.loads(path.read_bytes()) for name, (path, _) in found.items()})
+    try:
+        old = json.loads(condensed.read_bytes())
+        if old.get("format") != FORMAT:
+            old = None
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        own = published([name + "_en" for name in OWN], max_age)
+    except Offline:
+        own = old["own"] if old else []
+    if old and old["own"] == own and not any(changed for _, changed in found.values()):
+        return Catalog(old)
+    raw = {name: json.loads(path.read_bytes()) for name, (path, _) in found.items()}
+    try:
+        data = condense(raw, parts(own))
+    except Offline:
+        # New items go by their internal names until the next try.
+        if old:
+            return Catalog(old)
+        data, own = condense(raw), []
+    data["own"] = own
     write_file(condensed, json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode())
     return Catalog(data)

@@ -7,7 +7,6 @@ evolutions, comes from armory.py. Loaded only when the calculator is opened.
 """
 
 import json
-import lzma
 import re
 from collections import Counter
 
@@ -15,10 +14,9 @@ from ..paths import CACHE_DIR, write_file
 from . import armory
 from .cards import EFFECTS, LEFT_OUT, NEEDS
 from .catalog import DAY, EXPORT, tidy
-from .fetch import Offline, cached, download
+from .fetch import Offline, cached
+from .official import part, published
 
-INDEX = "https://origin.warframe.com/PublicExport/index_en.txt.lzma"
-MANIFEST = "https://content.warframe.com/PublicExport/Manifest/"
 PARTS = ("ExportUpgrades", "ExportRelicArcane")
 FORMAT = 6
 
@@ -61,24 +59,6 @@ RIVENS = {"LotusRifle": "Rifle", "LotusShotgun": "Shotgun", "LotusPistol": "Pist
 ARCANES = (("Primary", "PRIMARY"), ("Fractalized", "PRIMARY"), ("Shotgun", "Shotgun"), ("Longbow", "Bow"),
            ("Secondary", "Pistol"), ("Cascadia", "Pistol"), ("Conjunction", "Pistol"), ("Akimbo", "Pistol"),
            ("Melee", "Melee"), ("Exodia", "Melee"))
-
-
-def unpack(data):
-    """Decompress the index. It states its size and has an end marker as well, which older versions of the
-    library, like the one in Python for Windows, take for damage. So the size is replaced by "unknown"."""
-    return lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(data[:5] + b"\xff" * 8 + data[13:])
-
-
-def published(starts):
-    """The current file names in Warframe's own export that start like this."""
-    index = unpack(download(INDEX)[1]).decode().split()
-    return [next(line for line in index if line.startswith(start)) for start in starts]
-
-
-def part(name, key=None):
-    """One list out of a file of Warframe's own export, or all of them by name."""
-    data = json.loads(download(MANIFEST + name)[1].decode("utf-8", "replace"), strict=False)
-    return data[key] if key else data
 
 
 def plain(line):
@@ -348,7 +328,7 @@ def load_export():
         if old and old["version"] == version:
             return Arsenal(old)
         upgrades, arcanes = map(part, names, PARTS)
-    except (Offline, StopIteration, lzma.LZMAError, ValueError, KeyError) as error:
+    except (Offline, ValueError, KeyError) as error:
         if old:
             return Arsenal(old)
         raise Offline(str(error)) from None
