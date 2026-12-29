@@ -25,13 +25,14 @@ class Armory:
     """guns: {key: what is different from the export}. per_status: {key: [[attack, own multiplier, share], ...]}.
     stances: {key: {combo: [multiplier of all hits, hits, seconds, {status effect: how often a hit causes it}]}}.
     incarnon: {key: {"form": ..., "normal": ..., "tiers": [[perk, ...], ...]}}.
-    frames: {Warframe: [health, shields, armor, energy] gained until rank 30}, where that is not the usual."""
+    frames: {Warframe: [health, shields, armor, energy] gained until rank 30}, where that is not the usual.
+    new: {key: {"holster": ..., "tags": [...], "note": ...}} for weapons only Warframe's own export has."""
 
     def __init__(self, data=None):
         data = data or {}
         self.guns, self.per_status = data.get("guns", {}), data.get("per_status", {})
         self.stances, self.incarnons = data.get("stances", {}), data.get("incarnon", {})
-        self.frames = data.get("frames", {})
+        self.frames, self.new = data.get("frames", {}), data.get("new", {})
 
     def gun(self, name):
         return self.guns.get(key(name), {})

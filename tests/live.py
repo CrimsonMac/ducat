@@ -26,6 +26,7 @@ def weapons():
     data = arsenal.load()
     serration = [mod["fx"] for mod in data.mods.values() if mod["n"] == "Serration"]
     return {"weapons": len(data.weapons) > 400, "mods": len(data.mods) > 200, "Rivens": len(data.rivens) == 4,
+            "new weapons": any(weapon["n"] == "Vondar" and "Shotgun" in weapon["fits"] for weapon in data.weapons.values()),
             "Serration": serration == [[["damage", 1.65, False]]]}
 
 

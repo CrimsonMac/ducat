@@ -149,6 +149,13 @@ def melee(weapon, armory, stance):
 
 
 def modes_of(weapon, armory, stance=""):
+    modes = known_modes(weapon, armory, stance)
+    for mode in modes:
+        mode.notes += [weapon["note"]] if weapon.get("note") else []
+    return modes
+
+
+def known_modes(weapon, armory, stance):
     incarnon = armory.incarnon(weapon["n"])
     if weapon["slot"] == "Melee":
         return melee(weapon, armory, stance)  # an Incarnon form changes the weapon's bonuses, not its moves

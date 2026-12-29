@@ -9,7 +9,8 @@ from ducat.core.enemies import ENEMIES, FACTIONS, Enemy, Toughness, armor_lets_t
 from ducat.core.kill import shots, simulate
 from ducat.core.modes import modes_of, perk_bonuses, stances_for
 from ducat.data.armory import Armory
-from ducat.data.arsenal import Arsenal, effects_at, read_arcanes, read_attacks, read_effects, read_mods
+from ducat.data.arsenal import (
+    CARD_ONLY, Arsenal, effects_at, fill_in, read_arcanes, read_attacks, read_effects, read_mods, read_weapons)
 from ducat.data.official import unpack
 from ducat.data.cards import EFFECTS, LEFT_OUT, NEEDS, set_bonuses
 
@@ -606,6 +607,44 @@ class ArsenalTest(unittest.TestCase):
             "e": mod("Barrel Diffusion", "Secondary", "Pistol"), "f": mod("Unknown", "Primary", "")}})
         hek = {"n": "Vaykor Hek", "slot": "Primary", "fits": ["PRIMARY", "Shotgun"]}
         self.assertEqual(arsenal.mods_for(hek), ["d", "b", "c"])
+
+
+class NewWeaponsTest(unittest.TestCase):
+    """Weapons only Warframe's own export has."""
+
+    def weapon(self, name, group="LongGuns", **more):
+        return {"uniqueName": "/New/" + name, "name": name, "productCategory": group, "damagePerShot": [10, 20, 30] + [0] * 20,
+                "totalDamage": 60, "criticalChance": .2, "criticalMultiplier": 2, "procChance": .3, "fireRate": 2, "trigger": "SEMI",
+                "magazineSize": 8, "reloadTime": 1, "multishot": 5, **more}
+
+    def read(self, own, new=None):
+        text = {"/Rauta": "RAUTA", "/Semi": "SEMI", "/Lotus/Language/Menu/Loadout_TriggerSemiAuto": "SEMI"}
+        raw = {"/Rauta": {**self.weapon("/Rauta"), "holsterCategory": "SHOTGUN", "compatibilityTags": ["SEMI_AUTO"], "multishot": 8,
+                          "behaviours": [{"stateName": "/Semi", "fireIterations": 8, "impact": {"DT_IMPACT": 1}}]}}
+        before = read_weapons(dict(raw), text)
+        fill_in(raw, text, own, new or {})
+        found = read_weapons(raw, text)
+        self.assertEqual(found["/Rauta"], before["/Rauta"])
+        return found
+
+    def test_a_version_of_a_known_weapon(self):
+        found = self.read([self.weapon("Rauta Prime")])["/New/Rauta Prime"]
+        self.assertEqual((found["fits"], found["note"]), (["PRIMARY", "Shotgun"], CARD_ONLY))
+        self.assertEqual(found["at"], [["Semi", {"Impact": 10, "Puncture": 20, "Slash": 30}, 5, False, .3]])
+        self.assertEqual(modes_of(found, Armory())[0].notes, [CARD_ONLY])
+
+    def test_what_the_armory_says(self):
+        new = {"vondar": {"holster": "SHOTGUN", "tags": [], "note": "No alternate fire."}, "dabormu": {"tags": ["TONFA_STANCE"]}}
+        found = self.read([self.weapon("Vondar"), self.weapon("Dabormu", "Melee", heavyAttackDamage=600, windUp=.7, multishot=1)], new)
+        self.assertEqual((found["/New/Vondar"]["fits"], found["/New/Vondar"]["note"]), (["PRIMARY", "Shotgun"], "No alternate fire."))
+        dabormu = found["/New/Dabormu"]
+        self.assertEqual((dabormu["stance"], [a[0] for a in dabormu["at"]]), (["TONFA_STANCE"], ["Normal attack", "Heavy attack"]))
+        self.assertNotIn("note", dabormu)
+
+    def test_what_is_left_out(self):
+        own = [self.weapon("Unheard Of"), self.weapon("Pet Gun", "SentinelWeapons"), self.weapon("Exalted", excludeFromCodex=True, criticalChance=1),
+               {**self.weapon("Chamber", "Pistols"), "uniqueName": "/Lotus/SUModularSecondarySet1/Barrel"}, self.weapon("Sidearm", "Pistols")]
+        self.assertEqual(set(self.read(own)), {"/Rauta", "/New/Sidearm"})
 
 
 if __name__ == "__main__":

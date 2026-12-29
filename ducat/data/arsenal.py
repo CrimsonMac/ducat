@@ -1,6 +1,7 @@
 """Weapons and mods for the damage calculator.
 
-Weapons come from the same export as the rest of the item data. Mod effects come
+Weapons come from the same export as the rest of the item data, and the ones that
+are too new for it from Warframe's own public export. Mod effects come
 from Warframe's own public export, which spells them out the way the cards do
 ("+165% Damage"). What neither has, like charge times, stances and Incarnon
 evolutions, comes from armory.py. Loaded only when the calculator is opened.
@@ -13,12 +14,12 @@ from collections import Counter
 from ..paths import CACHE_DIR, write_file
 from . import armory
 from .cards import EFFECTS, LEFT_OUT, NEEDS
-from .catalog import DAY, EXPORT, tidy
+from .catalog import DAY, EXPORT, MODULAR, tidy
 from .fetch import Offline, cached
 from .official import part, published
 
-PARTS = ("ExportUpgrades", "ExportRelicArcane")
-FORMAT = 6
+PARTS = ("ExportUpgrades", "ExportRelicArcane", "ExportWeapons")
+FORMAT = 7
 
 TYPES = {
     "DT_IMPACT": "Impact", "DT_PUNCTURE": "Puncture", "DT_SLASH": "Slash", "DT_FIRE": "Heat", "DT_FREEZE": "Cold",
@@ -29,6 +30,7 @@ TYPES = {
 # The order of the types on a weapon's card
 CARD = ("DT_IMPACT", "DT_PUNCTURE", "DT_SLASH", "DT_FIRE", "DT_FREEZE", "DT_ELECTRICITY", "DT_POISON", "DT_EXPLOSION",
         "DT_RADIATION", "DT_GAS", "DT_MAGNETIC", "DT_VIRAL", "DT_CORROSIVE", "DT_RADIANT", "DT_SENTIENT")
+TRIGGERS = {"SEMI": "SemiAuto", "AUTO": "Auto"}
 SLOTS = {"LongGuns": "Primary", "Pistols": "Secondary", "Melee": "Melee"}
 # Weaker copies with the same name as the real mod, and versions for PvP only.
 COPIES = re.compile(r"/(Beginner|Intermediate|PvPMods|Expert)/")
@@ -52,6 +54,8 @@ TIMED = re.compile(r"(?: on Melee strikes)?(?: when Aiming)? for [\d.]+s\b.*$")
 STACKS = re.compile(r"\.? Stacks? up to ([\d.]+)(x|%)")
 CLAUSES = re.compile(r"\. | and (?=[+-]?[\d.]+%)")
 FACTION = re.compile(r"x([\d.]+) Damage to (?:the )?(\w+)$")
+CARD_ONLY = ("This weapon is new, and Ducat only knows what is on its card. If it has explosions or an alternate fire, they "
+             "are missing here.")
 ONE_SHOT, FIXED_RATE = "Multishot cannot be modified", "Fire Rate cannot be modified"
 ABOUT_HITS = re.compile(r"Damage|Critical|Multishot|Status Chance|Status Duration|Headshot", re.I)
 RIVENS = {"LotusRifle": "Rifle", "LotusShotgun": "Shotgun", "LotusPistol": "Pistol", "PlayerMeleeWeapon": "Melee"}
@@ -244,6 +248,31 @@ def read_attacks(weapon, text):
     return attacks
 
 
+def fill_in(raw, text, own, new):
+    """Add weapons only Warframe's own export has. It gives no more than the card, so what kind of weapon it is
+    comes from the armory (new), or from the weapon this is a version of."""
+    known = {}
+    for r in raw.values():
+        if r.get("productCategory") in SLOTS and text.get(r.get("name")):
+            known.setdefault(r["productCategory"], {})[tidy(text[r["name"]])] = r
+    for r in own:
+        path, name, group = r["uniqueName"], tidy(r["name"]), r.get("productCategory")
+        if path in raw or group not in SLOTS or MODULAR.search(path):
+            continue
+        info = new.get(armory.key(name))
+        if not info:
+            family = [other for other in known.get(group, ()) if re.search(rf"\b{re.escape(other)}\b", name)]
+            if not family and group != "Pistols":
+                continue  # which mods fit is not known either
+            base = known[group][max(family, key=len)] if family else {}
+            info = {"holster": base.get("holsterCategory"), "tags": base.get("compatibilityTags", []), "note": CARD_ONLY}
+        text[r["name"]] = r["name"]
+        raw[path] = {**r, "holsterCategory": info.get("holster"), "compatibilityTags": info.get("tags", []),
+                     "note": info.get("note", ""), "behaviours": [{
+                         "stateName": f"/Lotus/Language/Menu/Loadout_Trigger{TRIGGERS.get(r.get('trigger'))}",
+                         "impact": dict(zip(CARD, r["damagePerShot"]))}]}
+
+
 def read_weapons(raw, text):
     weapons = {}
     for path, r in raw.items():
@@ -268,6 +297,8 @@ def read_weapons(raw, text):
         burst = (r["behaviours"][0].get("burst") or {}) if r.get("behaviours") else {}
         if burst.get("count", 1) > 1:
             weapons[path]["burst"] = [burst["count"], burst.get("delay", 0)]
+        if r.get("note"):
+            weapons[path]["note"] = r["note"]
         if slot == "Melee":
             weapons[path]["windup"] = round(r.get("windUp", 0), 3)
             weapons[path]["stance"] = [tag for tag in r.get("compatibilityTags", ())]
@@ -310,6 +341,14 @@ def load():
     return arsenal
 
 
+def known_new():
+    """What the armory says about new weapons."""
+    try:
+        return armory.load().new or armory.load(0).new  # a copy from before 0.9.1 has none
+    except (Offline, ValueError, OSError):
+        return {}
+
+
 def load_export():
     condensed = CACHE_DIR / "arsenal.json"
     old = None
@@ -324,18 +363,20 @@ def load_export():
         values, _ = cached(EXPORT + "ExportUpgrades.json", "export/ExportUpgrades.json", DAY)
         words, _ = cached(EXPORT + "dict.en.json", "export/dict.en.json", DAY)
         names = published(PARTS)
-        version = f"{names} {weapons.stat().st_mtime_ns}"
+        new = known_new()
+        version = f"{names} {weapons.stat().st_mtime_ns} {json.dumps(new, sort_keys=True)}"
         if old and old["version"] == version:
             return Arsenal(old)
-        upgrades, arcanes = map(part, names, PARTS)
+        upgrades, arcanes, own = map(part, names, PARTS)
     except (Offline, ValueError, KeyError) as error:
         if old:
             return Arsenal(old)
         raise Offline(str(error)) from None
-    text = json.loads(words.read_bytes())
+    text, raw = json.loads(words.read_bytes()), json.loads(weapons.read_bytes())
+    fill_in(raw, text, own, new)
     data = {"format": FORMAT, "version": version, "mods": read_mods(upgrades),
             "arcanes": read_arcanes(arcanes), "stances": read_stances(upgrades),
             "rivens": read_rivens(json.loads(values.read_bytes())),
-            "weapons": read_weapons(json.loads(weapons.read_bytes()), text)}
+            "weapons": read_weapons(raw, text)}
     write_file(condensed, json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode())
     return Arsenal(data)

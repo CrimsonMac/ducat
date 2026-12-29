@@ -97,6 +97,7 @@ Start Ducat and press **Connect inventory** on the Today page. Then start Warfra
 - **TTK** is the time to kill, from the first shot. Ducat plays the fight out up to 200 times with random crits and status effects, and shows the one in the middle. Point at a time to see how much it varies. It assumes that every shot hits. **DPS** is the damage a second to the enemy's health once status effects have built up, with the time for reloading.
 - **How it adds up** lists the steps from the weapon's own damage to the damage a second. Everything within a step is added up; the steps multiply each other. Click one to see which mods are in it.
 - **Mods** shows how much damage goes when you take a mod out, and what more of a bonus would still add.
+- **New weapons** show up as soon as the game has them. At first Ducat may only know what is on their card; Notes says so.
 - **Notes** says when bonuses count that you do not have all the time, and lists what Ducat leaves out. Mods it cannot count are always listed there. **Count temporary bonuses** turns the first kind off.
 - Set bonuses count the pieces on this weapon only. Enter Warframe abilities under **Buffs from Warframes and others**.
 
@@ -138,7 +139,7 @@ It downloads public data from these addresses, and sends nothing about you:
 | `raw.githubusercontent.com` | item, recipe, relic and weapon data; Baro Ki'Teer's earlier visits, when his page is opened; charge times, stances, Incarnon evolutions and what Warframes gain with their rank, when the Damage or Builds page is opened |
 | `api.warframe.market` | names of tradable items |
 | `relics.run` | daily sales and asking prices |
-| `origin.warframe.com`, `content.warframe.com` | names, recipes and relics that are newer than the item data above; Warframes and mod descriptions when the Damage or Builds page is opened |
+| `origin.warframe.com`, `content.warframe.com` | names, recipes and relics that are newer than the item data above; Warframes, new weapons and mod descriptions when the Damage or Builds page is opened |
 | `api.github.com`, `github.com` | new versions of Ducat, once a day unless you turn it off |
 | `api.warframe.com` | fissures, Baro Ki'Teer and the checklist, while the window is open; also every five minutes in the background if you turn on notifications for fissures or Baro |
 
@@ -171,7 +172,7 @@ Run the tests with `python3 -m unittest discover -s tests -t .`
 
 ## Compatibility and testing
 
-Version 0.9.0 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages. Every change is tested automatically on Ubuntu and Windows.
+Version 0.9.1 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages. Every change is tested automatically on Ubuntu and Windows.
 
 - The log reader was tested on logs from real sessions.
 - The inventory reader works with the game itself, on the system above. Sorting out which tasks are done and which mods are on your weapons was checked with that inventory too.
