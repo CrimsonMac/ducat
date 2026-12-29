@@ -68,13 +68,13 @@ def plain(line):
 def read_effects(line):
     """What a line of a card does to a hit, as [[stat, amount, only sometimes], ...], and the parts not understood."""
     effects, unread, sometimes = [], [], False
-    for part in re.sub(r"<DT_\w+?_COLOR>", "", line).replace("\r", "").split("\n"):
-        part = " ".join(part.split()).removeprefix("and ")
-        when = WHEN.match(part)
+    for piece in re.sub(r"<DT_\w+?_COLOR>", "", line).replace("\r", "").split("\n"):
+        piece = " ".join(piece.split()).removeprefix("and ")
+        when = WHEN.match(piece)
         if when:
-            sometimes, part = True, part[when.end():]
-        stacks = STACKS.search(part)
-        for clause in CLAUSES.split(STACKS.sub("", part)):
+            sometimes, piece = True, piece[when.end():]
+        stacks = STACKS.search(piece)
+        for clause in CLAUSES.split(STACKS.sub("", piece)):
             found = read_clause(clause.strip(" ."), stacks, sometimes) if clause.strip(" .") else []
             effects += found or []
             unread += [clause] if found is None else []
