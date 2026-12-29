@@ -7,6 +7,7 @@ from .paths import CONFIG_DIR, write_file
 
 DEFAULTS = {
     "read_inventory": None,  # None: not asked yet
+    "read_scores": True,  # the score screen after a mission; only together with the inventory
     "log_path": "",
     "keep_in_tray": True,
     "check_updates": True,

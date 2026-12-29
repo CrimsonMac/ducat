@@ -9,12 +9,14 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt6.QtCore import QProcess
 from PyQt6.QtWidgets import QApplication
 
 from ducat import controller as module
 from ducat.config import DEFAULTS
 from ducat.core import history
 from ducat.game import reader, watch
+from ducat.game.log import Mission, ScoreScreen
 
 from . import test_memory
 from .test_log import HEADER
@@ -89,6 +91,16 @@ class ControllerTest(unittest.TestCase):
         controller.allow_reading(True)
         self.wait(lambda: controller.snapshot)
 
+    def test_closing_while_a_reader_runs(self):
+        controller = self.make(self.hold(test_memory.document(1000, 12)))
+        self.sync(500, 13.5)
+        self.wait(lambda: controller.reader.busy)
+        process, = controller.reader.findChildren(QProcess)
+        self.assertNotEqual(process.state(), QProcess.ProcessState.NotRunning)
+        controller.stop()
+        self.assertEqual(process.state(), QProcess.ProcessState.NotRunning)
+        self.assertIsNone(controller.snapshot)
+
     def test_giving_up_says_why(self):
         controller = self.make(self.hold(b"no inventory here"))
         self.sync(500, 13.5)
@@ -114,6 +126,47 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(module.read_log(controller.kept_logs()[0].path).decode(), first)
         self.wait(lambda: controller.keeper.path.exists())
         self.assertEqual(module.read_log(controller.keeper.path).decode(), later)
+
+    def screen(self, kills, *names):
+        return {"players": [{"name": name, "gear": [], "kills": kills} for name in names], "kinds": []}
+
+    def test_the_score_screen(self):
+        results = [{"error": "not-found"}, {"screens": [self.screen(9, "Me", "Stranger")], "name": 5},
+                   {"screens": [self.screen(3, "Tester", "Friend"), self.screen(4, "Tester", "Friend")], "name": 7}]
+        asked = []
+
+        def run(parent, what, then):
+            asked.append(what)
+            then(results.pop(0) if results else {"error": "not-found"})
+
+        with mock.patch.multiple(reader, run=run, SCORE_DELAYS=(5, 10, 15, 20)):
+            controller = self.make(123)
+            earlier = Mission("Hepit (Void)", "SolNode401", started=5, ended=9, result="done", mates=["Friend"])
+            controller.history.add([earlier])
+            controller.history.set_score(5, "SolNode401", {**self.screen(3, "Tester", "Friend"), "you": 0})
+            with self.log.open("a", encoding="utf-8", newline="\n") as f:
+                f.write("12.000 Sys [Info]: Logged in Tester\n" + MISSION.replace("90.000", "80.000 Net [Info]: AddSquadMember: "
+                        "Friend, mm=0123, squadCount=2\n90.000") + "91.000 Script [Info]: EndOfMatch.lua: DbUpdateComplete\n")
+            self.wait(lambda: controller._score)  # the mission is not over yet
+            self.assertEqual([what[-1] for what in asked], [0, 0, 5])
+            with self.log.open("a", encoding="utf-8", newline="\n") as f:
+                f.write("95.000 Game [Info]: return to ship: initial sync\n")
+            self.wait(lambda: not controller._score)
+            score = controller.history.recent(1)[0]["score"]
+            self.assertEqual((score["you"], [p["kills"] for p in score["players"]]), (0, [4, 4]))
+            # Opened again from the menu
+            results.append({"screens": [self.screen(5, "Tester")], "name": 7})
+            with self.log.open("a", encoding="utf-8", newline="\n") as f:
+                f.write("99.000 Script [Info]: EndOfMatch.lua: Initialize\n")
+            self.wait(lambda: controller.history.recent(1)[0]["score"]["players"][0]["kills"] == 5)
+
+    def test_the_score_screen_is_left_alone_without_consent(self):
+        for key in ("read_inventory", "read_scores"):
+            self.config.update({"read_inventory": True, "read_scores": True, key: False})
+            with mock.patch.multiple(reader, run=self.fail, SCORE_DELAYS=(1,)):
+                controller = self.make(123)
+                controller._on_events([ScoreScreen(time.time(), ["Tester"])])
+                self.assertFalse(controller.scores._timer.isActive())
 
     def test_importing_saved_logs(self):
         controller, results = self.make(None), []

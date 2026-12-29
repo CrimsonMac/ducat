@@ -1,14 +1,17 @@
-"""Where Ducat starts: the window, or the short process that reads the inventory."""
+"""Where Ducat starts: the window, or one of the short processes that read the game's memory."""
 
 import sys
 
-from .game import memory
+from .game import memory, scores
+
+READERS = {memory.READ: memory.main, scores.READ: scores.main}
 
 
 def main():
-    if sys.argv[1:2] == [memory.READ]:
+    reader = READERS.get(sys.argv[1]) if len(sys.argv) > 1 else None
+    if reader:
         # Without Qt, so it starts fast and stays small.
-        memory.main(sys.argv[2:])
+        reader(sys.argv[2:])
         return 0
     from .app import main as window
     return window()

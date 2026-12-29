@@ -400,6 +400,19 @@ class WindowTest(unittest.TestCase):
                      "Affinity earned", "5,000", "+60,000"):
             self.assertIn(part, text)
         self.assertNotIn("at best", text)
+        self.assertEqual(page.table.filter.index(0, 6).data(), "–")
+        c.history.set_score(now - 5000, "TauNode9", {"you": 1, "kinds": [["Lancer", 300], *([f"Kind {i}", 1] for i in range(12))], "players": [
+            {"name": "Friend", "gear": [["BRATON PRIME", 30]], "kills": 1460, "dealt": .65, "taken": .2, "headshots": 1},
+            {"name": "Me", "gear": [["SKANA", 30]], "kills": 91, "dealt": .1, "taken": .8, "accuracy": .5, "deaths": 1}]})
+        c.missions_changed.emit()
+        self.spin(lambda: "1,460" in self.shown(page.details))
+        text = self.shown(page.details)
+        for part in ("1,460 kills", "Braton Prime", "65% of the damage dealt, 20% taken", "1 headshot", "You", "91 kills",
+                     "50% accuracy, 1 death", "Also in the squad", "What you killed", "300", "and 3 other kinds"):
+            self.assertIn(part, text)
+        self.assertEqual(page.table.filter.index(0, 6).data(), "91")
+        page.search.setText("skana")
+        self.assertEqual(page.table.shown(), 1)
         self.assertEqual(self.errors, [])
 
     def test_evolutions_follow_the_game(self):

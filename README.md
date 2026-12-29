@@ -23,7 +23,7 @@ There is no overlay, no account and no browser engine. It sits in the tray and w
 - **Mastery.** What is missing, ready to build, not at max rank or mastered. Select an item to see its parts, what you have, and which of your relics contain the rest.
 - **Baro.** What Baro Ki'Teer sells now, which of it you miss, what sells on for good platinum, and when he brought each thing before, back to his first visits.
 - **Builds.** Every build on your Warframes, companions and weapons, searchable by the mods in it. For a Warframe you see what it adds up to: health, shields, armor, energy, ability strength, duration, range and efficiency, and which mod, arcane or Archon Shard each part comes from.
-- **Missions.** A history of your missions: the enemies and their level, how long each stage took and how that compares with your other runs, who was in the squad, what downed you and when, visits of the Stalker or an Acolyte, relic rewards, the affinity your gear earned, and what was new in your inventory afterwards. The game erases its log at every launch; Ducat keeps this part.
+- **Missions.** A history of your missions: the enemies and their level, how long each stage took and how that compares with your other runs, kills, damage and accuracy of everyone in the squad, which enemies you killed, what downed you and when, visits of the Stalker or an Acolyte, relic rewards, the affinity your gear earned, and what was new in your inventory afterwards. The game erases its log at every launch; Ducat keeps this part.
 - **Statistics.** Time, success and platinum per hour by mission type, week by week, plus your relic rewards and what downs you most.
 - **Connection.** For every session: how often the host stopped answering, squadmates you lost as host, and host changes, with the time and the mission. It also counts them by host.
 - **Damage.** Pick a weapon, its mods and an enemy, and see how long a kill takes on weak points and on the body, for every way the weapon can attack, Incarnon forms and melee stances included. Below that, the page takes the build apart: what multiplies what, which mod adds how much, what gets in the way of what, and where the damage comes from. The builds on your own weapons are loaded from your inventory.
@@ -100,7 +100,9 @@ Start Ducat and press **Connect inventory** on the Today page. Then start Warfra
 - **Notes** says when bonuses count that you do not have all the time, and lists what Ducat leaves out. Mods it cannot count are always listed there. **Count temporary bonuses** turns the first kind off.
 - Set bonuses count the pieces on this weapon only. Enter Warframe abilities under **Buffs from Warframes and others**.
 
-**Missions.** Everything comes from the game's log and from comparing your inventory before and after, so some of it is not always there. The number of enemies is only in the log of the host. Your Warframe is only named when you play alone or use the Parazon's grapple; the list of affinity shows your gear in any case. The game does not log kills or damage. If it sends no inventory between two missions, what they brought is shown together with the last one. The names of your squadmates are stored on your computer only.
+**Missions.** Everything comes from the game's log and from comparing your inventory before and after, so some of it is not always there. The number of enemies is only in the log of the host. Your Warframe is only named when you play alone or use the Parazon's grapple; the list of affinity shows your gear in any case. If the game sends no inventory between two missions, what they brought is shown together with the last one. The names of your squadmates are stored on your computer only.
+
+**Kills and damage.** The log does not have them, so Ducat reads the score screen while it is open after a mission. That needs the inventory to be connected, and can be turned off in Settings. When it did not work, for example because the screen was closed at once, open **View last mission stats** in the game's menu, and Ducat adds them to your last mission. Older missions stay without. What someone did before they left the squad is missing, as it is in the game. Names, gear and figures of others stay on your computer.
 
 **Builds.** The stats of a Warframe are the ones it has all the time, at rank 30. Mods and arcanes that need something to happen first, like Molt Augmented or Growing Power, are named below the stats instead. So is a Helminth Invigoration. The energy next to an ability is what casting it costs with this build. Companions, archwings and Necramechs are listed with their mods, without stats.
 
@@ -120,8 +122,9 @@ Files:
 Digital Extremes does not approve third-party tools. Its position is that you use them at your own risk, and reading the game's memory is the part most likely to matter. Ducat keeps that part small, but nobody can promise you there is no risk. That is why it asks first, and why everything that does not need your inventory works without it.
 
 What it does:
-- opens the game's memory **read-only**, for a moment, after the log says a new inventory has arrived;
-- keeps item names, counts, ranks, experience, mastery rank, currencies, Foundry timers, the mods and evolutions on your weapons, which cosmetics you own and which daily and weekly missions are done, and drops the rest of the data.
+- opens the game's memory **read-only**, for a moment, after the log says a new inventory has arrived or the score screen has opened;
+- keeps item names, counts, ranks, experience, mastery rank, currencies, Foundry timers, the mods and evolutions on your weapons, which cosmetics you own and which daily and weekly missions are done, and drops the rest of the data;
+- keeps what the score screen shows about each player: name, gear, kills and the other figures.
 
 What it does not do:
 - write to the game, inject anything into it, or send it input;
@@ -135,13 +138,13 @@ It downloads public data from these addresses, and sends nothing about you:
 | `raw.githubusercontent.com` | item, recipe, relic and weapon data; Baro Ki'Teer's earlier visits, when his page is opened; charge times, stances, Incarnon evolutions and what Warframes gain with their rank, when the Damage or Builds page is opened |
 | `api.warframe.market` | names of tradable items |
 | `relics.run` | daily sales and asking prices |
-| `origin.warframe.com`, `content.warframe.com` | Warframes and mod descriptions, only when the Damage or Builds page is opened |
+| `origin.warframe.com`, `content.warframe.com` | names, recipes and relics that are newer than the item data above; Warframes and mod descriptions when the Damage or Builds page is opened |
 | `api.github.com`, `github.com` | new versions of Ducat, once a day unless you turn it off |
 | `api.warframe.com` | fissures, Baro Ki'Teer and the checklist, while the window is open; also every five minutes in the background if you turn on notifications for fissures or Baro |
 
 ## How it works
 
-The game writes `EE.log` as it runs. Ducat watches the file for changes (on Windows it looks every two seconds, because Windows does not report changes to a file that stays open) and picks out missions, relic rewards, lost connections and the line that says an inventory was downloaded, with its size. It then starts a separate process that searches the game's memory for that document, checks it against the size from the log, and exits. If it is not there yet, it tries twice more and then waits for the next download.
+The game writes `EE.log` as it runs. Ducat watches the file for changes (on Windows it looks every two seconds, because Windows does not report changes to a file that stays open) and picks out missions, relic rewards, lost connections and the line that says an inventory was downloaded, with its size. It then starts a separate process that searches the game's memory for that document, checks it against the size from the log, and exits. If it is not there yet, it tries twice more and then waits for the next download. For the score screen, another such process looks for the table of figures the screen is drawn from.
 
 **Prices.** A price is the middle of the latest completed sales. Ducat looks back until it has 20 of them, at most a week, and lets no single day count for more than five, so one large trade cannot decide it. The result is never more than the middle asking price of the last day: a mod with thousands of copies on offer for 4 platinum is not worth 70 because someone paid that once.
 
@@ -151,7 +154,7 @@ This was chosen by predicting the sales of one day from the days before it, over
 
 | Folder | What is in it |
 |---|---|
-| `ducat/game` | the log, kept logs, finding the game, reading the inventory |
+| `ducat/game` | the log, kept logs, finding the game, reading the inventory and the score screen |
 | `ducat/data` | item data, prices, fissures, weapons, Warframes and mods |
 | `ducat/core` | what you own and need, tips, goals, the checklist, mission history, damage, Warframe stats |
 | `ducat/system` | what differs between Linux and Windows |
@@ -168,14 +171,15 @@ Run the tests with `python3 -m unittest discover -s tests -t .`
 
 ## Compatibility and testing
 
-Version 0.8.0 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages. Every change is tested automatically on Ubuntu and Windows.
+Version 0.9.0 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages. Every change is tested automatically on Ubuntu and Windows.
 
 - The log reader was tested on logs from real sessions.
 - The inventory reader works with the game itself, on the system above. Sorting out which tasks are done and which mods are on your weapons was checked with that inventory too.
+- The score screen was read from the game itself, opened from the menu after a mission. **Reading it right at the end of a mission has not been tried yet.**
 - The damage calculator follows the formulas of the Warframe wiki and reproduces its examples, and hits that players measured with Incarnon weapons. **Whole builds have not been compared with the game yet**, and neither have kill times.
 - The stats of Warframes follow the formulas of the Warframe wiki too and reproduce its examples. They have not been compared with the Arsenal in the game yet.
 - Not documented, so assumed: how fast beams reach full damage (evenly over 0.6 s), how long heavy attacks take after the wind-up (half a second), and that crits and weak points count on Overguard. Bosses that limit the damage they take are not in the list of enemies.
-- On Windows, reading an inventory was tested with a stand-in for the game, **not with Warframe itself yet**.
+- On Windows, reading an inventory was tested with a stand-in for the game, **not with Warframe itself yet**, and reading the score screen has not been tried.
 - Steam as a Flatpak or Snap, other desktops and the Steam Deck have not been tested.
 
 ## Troubleshooting

@@ -1,6 +1,6 @@
 import unittest
 
-from ducat.game.log import GameStarted, LogParser, Mission, Sync
+from ducat.game.log import GameStarted, LogParser, Mission, ScoreScreen, Sync
 
 HEADER = "0.157 Sys [Diag]: Current time: Thu Dec 24 13:11:39 2026 [UTC: Thu Dec 24 11:11:39 2026]"
 FISSURE = """\
@@ -124,6 +124,16 @@ info={
         self.assertEqual(mission.details(), {
             "mates": ["Some One", "Late"], "mates_down": 1, "frame": "NovaPrime", "downs": [30],
             "stages": [[0, "MT_DEFENSE", "FC_MITW", 375, 400], [100, "MT_ALCHEMY", "FC_MITW", 375, 400]]})
+
+    def test_the_score_screen(self):
+        found = run(HEADER, "13.0 Sys [Info]: Logged in Tenno\ue000", "20.0 Script [Info]: EndOfMatch.lua: Initialize",
+                    "21.0 Script [Info]: Background.lua: Cached mission name=Hepit (Void) (SolNode401)",
+                    "22.0 Net [Info]: AddSquadMember: Friend, mm=2, squadCount=2", "23.0 Game [Info]: OnStateStarted, mission type=MT_CAPTURE",
+                    "60.0 Script [Info]: EndOfMatch.lua: Initialize", "61.0 Script [Info]: EndOfMatch.lua: Mission Succeeded",
+                    "62.0 Script [Info]: EndOfMatch.lua: DbUpdateComplete", "63.0 Game [Info]: return to ship: initial sync")
+        screens = [e for e in found if isinstance(e, ScoreScreen)]
+        self.assertEqual([(s.names, s.node) for s in screens], [(["Tenno"], ""), (["Tenno", "Friend"], "SolNode401")])
+        self.assertEqual((screens[0].started, screens[1].started), (0, found[-1].started))
 
     def test_garbled_lines(self):
         self.assertEqual(run(".3913.338 Sys [Info]: SyncOnInventoryResults, body size=1", "\x00\xff return to ship: initial sync"), [])

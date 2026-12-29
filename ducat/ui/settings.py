@@ -29,6 +29,10 @@ class SettingsDialog(QDialog):
                     controller.allow_reading,
                     "Only reads, right after the game has downloaded it. Your login is left alone and nothing is "
                     "sent anywhere. Digital Extremes has not approved this; you use it at your own risk.")
+        self._check(group, "Read kills and damage of the squad from the score screen", config["read_scores"],
+                    controller.set_read_scores,
+                    "After a mission, in the same way, and only while the box above is ticked. It is kept with the mission "
+                    "on this computer.")
         row = QHBoxLayout()
         row.addWidget(label("Spare copies of each prime part to keep:"))
         keep = QSpinBox()

@@ -52,9 +52,19 @@ def read(memory, address, length):
     return bytes(data[:filled])
 
 
-def find_markers(memory):
-    buffer = bytearray(CHUNK + len(MARKER))
-    keep = len(MARKER) - 1
+def open_memory(pid):
+    try:
+        return Memory(pid)
+    except PermissionError:
+        raise ReadError("permission") from None
+    except OSError:
+        raise ReadError("closed") from None
+
+
+def find(memory, what):
+    """Every address where these bytes are."""
+    buffer = bytearray(CHUNK + len(what))
+    keep = len(what) - 1
     for start, end in memory.regions:
         address, carried = start, 0
         while address < end:
@@ -65,7 +75,7 @@ def find_markers(memory):
                 address, carried = address + 4096, 0
                 continue
             filled, at = carried + count, -1
-            while (at := buffer.find(MARKER, at + 1, filled)) >= 0:
+            while (at := buffer.find(what, at + 1, filled)) >= 0:
                 yield address - carried + at
             address += count
             tail = min(keep, filled)
@@ -271,15 +281,9 @@ def trim(document):
 
 def read_inventory(pid, size=0):
     """The newest complete inventory in the game's memory."""
+    memory, best = open_memory(pid), None
     try:
-        memory = Memory(pid)
-    except PermissionError:
-        raise ReadError("permission") from None
-    except OSError:
-        raise ReadError("closed") from None
-    best = None
-    try:
-        for address in find_markers(memory):
+        for address in find(memory, MARKER):
             region = next(r for r in memory.regions if r[0] <= address < r[1])
             first = max(region[0], address - BEFORE)
             last = min(region[1], address + (size or DEFAULT_SIZE) + SLACK)
@@ -302,15 +306,11 @@ def read_inventory(pid, size=0):
     return result
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser()
-    parser.add_argument("pid", type=int)
-    parser.add_argument("--size", type=int, default=0)
-    args = parser.parse_args(argv)
-    lower_priority()
+def tell(work):
+    """Print the result of the work, or what went wrong, for the window to read."""
     began = time.monotonic()
     try:
-        result = read_inventory(args.pid, args.size)
+        result = work()
     except ReadError as error:
         result = {"error": error.args[0]}
     result["took"] = round(time.monotonic() - began, 2)
@@ -318,3 +318,11 @@ def main(argv=None):
     with open(1, "wb", closefd=False) as out:
         out.write(json.dumps(result, separators=(",", ":")).encode())
 
+
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("pid", type=int)
+    parser.add_argument("--size", type=int, default=0)
+    args = parser.parse_args(argv)
+    lower_priority()
+    tell(lambda: read_inventory(args.pid, args.size))

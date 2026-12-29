@@ -10,7 +10,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS missions (
     started INTEGER, node TEXT, name TEXT, kind TEXT, tier TEXT, steel INTEGER,
     ended INTEGER, result TEXT, rewards TEXT, deaths TEXT, gains TEXT DEFAULT '{}',
-    host TEXT, squad INTEGER, details TEXT, earned TEXT,
+    host TEXT, squad INTEGER, details TEXT, earned TEXT, score TEXT,
     PRIMARY KEY (started, node)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sessions (started INTEGER PRIMARY KEY, ended INTEGER);
@@ -19,8 +19,9 @@ CREATE TABLE IF NOT EXISTS troubles (
     PRIMARY KEY (time, kind, who)
 ) WITHOUT ROWID;
 """
-# Missing in databases of version 0.2 and older, and of version 0.7 and older
-ADDED = (("host", "TEXT"), ("squad", "INTEGER"), ("details", "TEXT"), ("earned", "TEXT"))
+# Missing in databases of older versions: two since 0.3, two since 0.8, one since 0.9
+ADDED = (("host", "TEXT"), ("squad", "INTEGER"), ("details", "TEXT"), ("earned", "TEXT"),
+         ("score", "TEXT"))
 
 
 class History:
@@ -88,6 +89,12 @@ class History:
                             (json.dumps(gains), json.dumps({**(earned or {}), "missions": count}), row["started"], row["node"]))
         return True
 
+    def set_score(self, started, node, score):
+        """Store what the score screen said. False when the mission is not in the history (yet)."""
+        with self.db:
+            return self.db.execute("UPDATE missions SET score = ? WHERE started = ? AND node = ?",
+                                   (json.dumps(score), int(started), node)).rowcount > 0
+
     def import_logs(self, paths):
         """Add what saved logs contain. Returns how many missions are new."""
         added = 0
@@ -105,7 +112,7 @@ class History:
         rows = self.db.execute("SELECT * FROM missions ORDER BY started DESC LIMIT ?", (limit,)).fetchall()
         return [{**dict(r), "rewards": json.loads(r["rewards"]), "deaths": json.loads(r["deaths"]),
                  "gains": json.loads(r["gains"]), "details": json.loads(r["details"] or "{}"),
-                 "earned": json.loads(r["earned"] or "{}")} for r in rows]
+                 "earned": json.loads(r["earned"] or "{}"), "score": json.loads(r["score"] or "{}")} for r in rows]
 
     def sessions(self):
         return [dict(r) for r in self.db.execute("SELECT * FROM sessions ORDER BY started DESC")]

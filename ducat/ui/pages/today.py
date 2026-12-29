@@ -129,7 +129,8 @@ class TodayPage(Page):
                   "Ducat can read your inventory from the running game. It then tells you which relics to open, what "
                   "you can build and what you can sell.",
                   "It only reads, only right after the game has downloaded your inventory, and leaves your login "
-                  "alone. Nothing is sent anywhere.",
+                  "alone. After a mission it also reads the squad's kills and damage from the score screen, which "
+                  "Settings can turn off. Nothing is sent anywhere.",
                   "Digital Extremes has not approved this. Its rule for all third-party software is that you use it "
                   "at your own risk.")
         self.tips.addSpacing(10)

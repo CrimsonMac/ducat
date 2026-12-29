@@ -5,7 +5,7 @@ import time
 from PyQt6.QtWidgets import QHBoxLayout
 
 from ...core import advice
-from ...core.missions import ENDLESS, describe, levels, same_again, stages
+from ...core.missions import ENDLESS, describe, levels, same_again, stages, yourself
 from ...game.log import SELF
 from ...text import ago, counted, listed, plat, when
 from ..widgets import Column, Details, SearchBox, Table, beside, choice, label
@@ -15,6 +15,7 @@ RESULTS = {"done": "Completed", "failed": "Failed", "left": "Left early", "disco
 TROUBLES = {"host": "The host stopped answering", "migration": "Moved to another host"}
 MOST = 14  # lines of new items
 GEAR = 8
+KINDS = 10
 
 
 def clock(seconds):
@@ -36,14 +37,16 @@ class MissionsPage(Page):
         bar.addWidget(self.which)
         self.box.addLayout(bar)
         self.table = Table([
-            Column("When", lambda r: r["started"], lambda r: when(r["started"]), width=115),
+            Column("When", lambda r: r["started"], lambda r: when(r["started"]), width=105),
             Column("Mission", lambda r: r["title"]),
-            Column("Type", lambda r: r["type"], width=170),
-            Column("Level", lambda r: r["level"], self._level, width=80, number=True, tip="Level of the enemies at the start"),
-            Column("Result", lambda r: r["result"], lambda r: RESULTS[r["result"]], width=115,
+            Column("Type", lambda r: r["type"], width=150),
+            Column("Level", lambda r: r["level"], self._level, width=68, number=True, tip="Level of the enemies at the start"),
+            Column("Result", lambda r: r["result"], lambda r: RESULTS[r["result"]], width=102,
                    color=lambda r: "bad" if r["result"] in ("failed", "disconnected") else ""),
-            Column("Time", lambda r: r["seconds"], lambda r: clock(r["seconds"]), width=65, number=True),
-            Column("Relics", lambda r: r["value"], lambda r: plat(r["value"]), width=75, number=True,
+            Column("Time", lambda r: r["seconds"], lambda r: clock(r["seconds"]), width=62, number=True),
+            Column("Kills", lambda r: r["kills"], lambda r: f"{r['kills']:,}" if r["kills"] >= 0 else "–", width=58, number=True,
+                   tip="Yours, from the score screen"),
+            Column("Relics", lambda r: r["value"], lambda r: plat(r["value"]), width=62, number=True,
                    tip="What your relic rewards sell for"),
         ], self._words, key=lambda r: (r["started"], r["node"]))
         self.details = Details("Select a mission to see how it went and what you got.")
@@ -63,7 +66,9 @@ class MissionsPage(Page):
         return " ".join([m["title"], m["type"], RESULTS[m["result"]], *map(name, m["rewards"]),
                          *(source for source, _, _ in m["deaths"]), *m["details"].get("mates", ()), m["host"] or "",
                          *(stage.enemies for stage in stages(m, self.controller.catalog)), self._frame(m),
-                         *(self._gear(path, parts) for path, parts, _ in m["earned"].get("affinity", ()))])
+                         *(self._gear(path, parts) for path, parts, _ in m["earned"].get("affinity", ())),
+                         *(name for player in m["score"].get("players", ()) for name in self._loadout(player)),
+                         *(name for name, _ in m["score"].get("kinds", ()))])
 
     def _filter(self):
         which = self.which.currentData()
@@ -73,8 +78,13 @@ class MissionsPage(Page):
         return advice.fair_price(self.controller.prices, self.controller.catalog.price_name(path))
 
     def _frame(self, m):
-        name = m["details"].get("frame")
+        you, name = yourself(m), m["details"].get("frame")
+        if you and you["gear"]:
+            return self._loadout(you)[0]
         return self.controller.catalog.warframe(name) if name else ""
+
+    def _loadout(self, player):
+        return [self.controller.catalog.spell(name) for name, _ in player["gear"]]
 
     def _gear(self, path, parts):
         """Modular gear goes by the part that carries its mastery."""
@@ -106,6 +116,7 @@ class MissionsPage(Page):
         self.details.start(m["title"], f"{m['type']}. {RESULTS[m['result']]} {ago(m['ended'])}.")
         self._show_course(m)
         self._show_squad(m)
+        self._show_kills(m)
         self._show_downs(m)
         self._show_gear(m)
         self._show_rewards(m)
@@ -139,20 +150,47 @@ class MissionsPage(Page):
 
     def _show_squad(self, m):
         mates, frame = m["details"].get("mates", ()), self._frame(m)
+        players = m["score"].get("players", ())
         if not (m["host"] or mates or frame):
             return
         self.details.section("Squad" if mates or m["squad"] and m["squad"] > 1 else "You")
-        if frame:
+        for player in sorted(players, key=lambda p: -p["kills"]):
+            self.details.line("You" if player is yourself(m) else player["name"], counted(player["kills"], "kill"),
+                              note=self._performance(player, len(players) > 1))
+        if frame and not players:
             self.details.line("Your Warframe", frame)
         if m["host"] and (mates or m["host"] != SELF):
             self.details.line("Host", "You" if m["host"] == SELF else m["host"])
-        others = [name for name in mates if name != m["host"]]
+        there = [m["host"], *(player["name"] for player in players)]
+        others = [name for name in mates if name not in there]
         if others:
-            self.details.line("With", listed(others, 8))
+            self.details.line("Also in the squad" if players else "With", listed(others, 8))
         elif not mates and m["squad"] and m["squad"] > 1:
             self.details.line("Players", str(m["squad"]))
         if m["details"].get("mates_down"):
             self.details.line("Squadmates went down", counted(m["details"]["mates_down"], "time"))
+
+    def _performance(self, player, shares):
+        """The rest of what the score screen says about someone."""
+        def some(key, thing, things=None):
+            return [counted(player[key], thing, things)] if player.get(key) else []
+
+        parts = [", ".join(self._loadout(player))]
+        if shares:
+            parts.append(f"{player.get('dealt', 0):.0%} of the damage dealt, {player.get('taken', 0):.0%} taken")
+        rest = [*some("headshots", "headshot"), *some("melee", "melee kill"), *some("abilities", "ability used", "abilities used"),
+                *([f"{player['accuracy']:.0%} accuracy"] if player.get("accuracy") else []),
+                *some("deaths", "death"), *some("revives", "revive")]
+        return "\n".join(part for part in (*parts, ", ".join(rest)) if part)
+
+    def _show_kills(self, m):
+        kinds = m["score"].get("kinds", ())
+        if kinds:
+            self.details.section("What you killed")
+            for name, count in kinds[:KINDS]:
+                self.details.line(name, f"{count:,}")
+            if len(kinds) > KINDS:
+                self.details.line(f"and {counted(len(kinds) - KINDS, 'other kind')}", f"{sum(n for _, n in kinds[KINDS:]):,}")
 
     def _show_downs(self, m):
         if not m["deaths"]:

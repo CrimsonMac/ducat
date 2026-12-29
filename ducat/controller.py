@@ -16,8 +16,8 @@ from .core.inventory import Inventory, earned, gained
 from .data import catalog, prices, world
 from .data.fetch import Offline
 from .game.keeper import Keeper, kept_logs
-from .game.log import GameStarted, Mission, Sync, Trouble, read_log
-from .game.reader import InventoryReader
+from .game.log import GameStarted, Mission, ScoreScreen, Sync, Trouble, read_log
+from .game.reader import InventoryReader, ScoreReader
 from .game.watch import LogWatcher
 from .jobs import Jobs
 from .notify import Notifier
@@ -57,7 +57,9 @@ class Controller(QObject):
         self.reader.newest = (self.snapshot or {}).get("synced", 0)
         self.reader.found.connect(self._accept)
         self.reader.changed.connect(self.status_changed)
+        self.scores = ScoreReader(self._accept_score, self)
         self._sync = None
+        self._score = None  # (started, node, score) of a mission that is not over according to the log
         self._visible = False
         self._world_timer = self._timer(WORLD_EVERY, self.refresh_world)
         self._data_timer = self._timer(DATA_EVERY, self.refresh_data)
@@ -79,6 +81,8 @@ class Controller(QObject):
             self.follow_world()
 
     def stop(self):
+        self.reader.stop()
+        self.scores.stop()
         self.jobs.stop()
         self.keeper.stop()
         self.history.close()
@@ -171,6 +175,8 @@ class Controller(QObject):
     def _on_events(self, events):
         if any(isinstance(e, (Mission, Trouble, GameStarted)) for e in events):
             self.history.record(events)
+            if self._score and self.history.set_score(*self._score):
+                self._score = None
             self.missions_changed.emit()
         self.history.touch(self.watcher.parser.epoch, self.watcher.parser.now)
         sync = None
@@ -179,6 +185,8 @@ class Controller(QObject):
                 sync = event
             elif isinstance(event, GameStarted):
                 sync = None
+            elif isinstance(event, ScoreScreen) and self.config["read_inventory"] and self.config["read_scores"]:
+                self.scores.request(event)
         if sync:
             self._sync = sync
             self.read_inventory()
@@ -238,6 +246,7 @@ class Controller(QObject):
     def allow_reading(self, allowed):
         self.config["read_inventory"] = allowed
         self.reader.cancel()
+        self.scores.cancel()
         self.read_inventory()
         self.status_changed.emit()
 
@@ -249,6 +258,35 @@ class Controller(QObject):
         if before and self.history.set_gains(before["at"], at, gained(before, snapshot), earned(before, snapshot)):
             self.missions_changed.emit()
         self._rebuild()
+
+    def set_read_scores(self, on):
+        self.config["read_scores"] = on
+        self.scores.cancel()
+
+    def _accept_score(self, event, screens):
+        """Store the score screen that belongs to the mission. False when none does."""
+        rows = self.history.recent(20)
+        started, node, names = int(event.started), event.node, event.names
+        if not started:  # opened from the menu, which shows the last mission
+            if not rows or rows[0]["result"] not in ("done", "failed"):
+                return True
+            started, node = rows[0]["started"], rows[0]["node"]
+            names = names + rows[0]["details"].get("mates", [])
+        mine = next((row["score"] for row in rows if (row["started"], row["node"]) == (started, node)), {})
+        others = [row["score"].get("players") for row in rows if row["score"] and row["score"] is not mine]
+        for screen in screens:
+            on_it = [player["name"] for player in screen["players"]]
+            # The one of an earlier mission can still be in memory.
+            if names[0] not in on_it or not set(on_it) <= set(names) or screen["players"] in others:
+                continue
+            if screen["players"] != mine.get("players"):
+                score = {**screen, "you": on_it.index(names[0])}
+                if self.history.set_score(started, node, score):
+                    self.missions_changed.emit()
+                else:
+                    self._score = (started, node, score)
+            return True
+        return False
 
     def _load_snapshot(self):
         try:

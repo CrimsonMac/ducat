@@ -17,7 +17,7 @@ from pathlib import Path
 INTERESTING = re.compile(
     rb"\[UTC: |Logged in |OnInventoryResults, body size|Mission name:|Cached mission name="
     rb"|Set squad mission|Client loaded \{|OnStateStarted, mission type|gets reward /"
-    rb"| was downed by |EndOfMatch\.lua: Mission |return to ship: initial sync"
+    rb"| was downed by |EndOfMatch\.lua: (?:Mission |Initialize|DbUpdateComplete)|return to ship: initial sync"
     rb"|UpdateSquadConnection: connection to |JoinSquadSessionCallback|MatchingService::HostSquadSession"
     rb"|InitializeSquadMigration|AddSquadMember: |RemoveSquadMember: "
     rb"|with MissionInfo:|OnAgentCreated |MISSION_REWARD_CREDITS|persistent enemy| - new avatar: Tenno| with suit: "
@@ -94,6 +94,16 @@ class Sync:
 
     time: float
     size: int
+
+
+@dataclass
+class ScoreScreen:
+    """The score screen opened: at the end of a mission, or later from the menu, when "started" is 0."""
+
+    time: float
+    names: list  # who can be on it, the player first
+    started: float = 0.0
+    node: str = ""
 
 
 @dataclass
@@ -199,6 +209,8 @@ class LogParser:
             return self._begin(now, text.rpartition("=")[2].strip())
         elif self.active:
             return self._during(now, text)
+        elif "EndOfMatch.lua: Initialize" in text:
+            return [ScoreScreen(now, [self.player])]
         return []
 
     def close(self):
@@ -315,6 +327,8 @@ class LogParser:
         elif "EndOfMatch.lua: Mission " in text:
             mission.result = "done" if "Succeeded" in text else "failed"
             mission.ended = now
+        elif "EndOfMatch.lua: DbUpdateComplete" in text:
+            return [ScoreScreen(now, [self.player, *mission.mates], mission.started, mission.node)]
         elif "return to ship" in text:
             return self._finish(mission.result or "left")
         return []

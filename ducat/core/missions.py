@@ -64,6 +64,12 @@ def stages(m, catalog):
     return result
 
 
+def yourself(m):
+    """What the score screen said about the player, or None."""
+    score = m["score"]
+    return score["players"][score["you"]] if score else None
+
+
 def same_again(m, rows):
     """Completed missions of this type at the same place, this one included."""
     return [other for other in rows if other["result"] == "done" and all(
@@ -71,7 +77,7 @@ def same_again(m, rows):
 
 
 def describe(rows, catalog, prices):
-    """Add title, kind_name, type, level, seconds and value to rows of the history."""
+    """Add title, kind_name, type, level, kills, seconds and value to rows of the history."""
     for m in rows:
         kind = catalog.kinds.get(m["kind"]) or catalog.node(m["node"], m["kind"])[2]
         m["title"] = title(m["node"], m["name"], catalog, kind)
@@ -80,6 +86,8 @@ def describe(rows, catalog, prices):
         m["type"] = ", ".join(x for x in (f"{several} stages" if several > 1 else kind, ERAS.get(m["tier"]), "Steel Path" if m["steel"] else "",
                                           occasion(m["name"])) if x)
         m["level"] = max((stage[4] for stage in m["details"].get("stages", ())), default=0)
+        you = yourself(m)
+        m["kills"] = you["kills"] if you else -1  # not known
         m["seconds"] = max(0, m["ended"] - m["started"])
         m["value"] = sum(advice.fair_price(prices, catalog.price_name(path)) for path in m["rewards"])
     return rows
