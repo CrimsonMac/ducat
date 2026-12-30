@@ -28,7 +28,7 @@ class Item:
     ducats: int
     total: float
     tradable: bool
-    riven: riven.Riven = None
+    card: riven.Riven = None  # only for Rivens
 
 
 class CollectionPage(Page):
@@ -78,7 +78,7 @@ class CollectionPage(Page):
         self.details = Details("Select a Riven to see its card.")
         self.details.hide()
         self.box.addWidget(beside(self.tables, self.details, (8, 3)), 1)
-        self.table.picked.connect(lambda row: self._show(row.riven if row else None))
+        self.table.picked.connect(lambda row: self._show(row.card if row else None))
         self.riven_table.picked.connect(self._show)
         self.search.textChanged.connect(self._search)
         self.which.currentIndexChanged.connect(self._filter)
@@ -133,7 +133,7 @@ class CollectionPage(Page):
         self.table.show_only(accept)
         shown = self.tables.currentWidget()
         row = shown.row_at(shown.currentIndex())
-        self._show(row if rivens or not row else row.riven)
+        self._show(row if rivens or not row else row.card)
         self._count()
 
     def _search(self, text):
