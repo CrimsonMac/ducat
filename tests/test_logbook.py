@@ -44,10 +44,12 @@ class LogbookTest(unittest.TestCase):
             "2.0 Sys [Info]: UpdateSquadConnection: connection to host timed out [20.0017]",
             "3.0 Sys [Info]: UpdateSquadConnection: connection to Other timed out [203.0.113.9:4955, 20.0017]",
             "4.0 Game [Info]: ClientImpl::InitializeSquadMigration(new host: 1, in gameplay:0)",
-            "5.0 Net [Info]: PrepareForHostMigration"])  # also logged when nothing is wrong
+            "5.0 Net [Info]: PrepareForHostMigration",  # also logged when nothing is wrong
+            "6.0 Game [Info]: HOST MIGRATION: local client Tenno selected as the new host",
+            "7.0 Game [Info]: HOST MIGRATION: local client trying to join new host: Friend"])
         self.assertEqual(self.texts(made, only="told"), [
             "Joined the squad of Friend", "Lost the connection to the host", "Lost the connection to Other",
-            "The squad is moving to another host: you"])
+            "The squad is moving to another host: you", "The new host is you", "The new host is Friend"])
 
     def test_filters(self):
         made = book()

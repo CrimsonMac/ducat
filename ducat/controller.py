@@ -30,7 +30,7 @@ WORLD_HIDDEN = 5 * 60 * 1000  # only with notifications for fissures or Baro
 DATA_EVERY = 6 * 3600 * 1000
 RETRY = 60 * 1000
 SNAPSHOT_FORMAT = 2
-DETAILS = 2  # raised when a new version gets more out of the kept logs: 1 in 0.8, 2 in 0.9.2
+DETAILS = 3  # raised when a new version gets more out of the kept logs: 1 in 0.8, 2 in 0.9.2, 3 in 0.10
 
 
 class Controller(QObject):
@@ -262,8 +262,8 @@ class Controller(QObject):
         if not self.config["read_inventory"] or not self._sync:
             return
         old = self.snapshot or {}
-        # Versions before 0.7 did not store the builds of Warframes.
-        if old.get("at", 0) < self._sync.time or "outfits" not in old:
+        # Versions before 0.7 did not store the builds of Warframes, and those before 0.10 no Rivens.
+        if old.get("at", 0) < self._sync.time or "outfits" not in old or "rivens" not in old:
             self.reader.request(self._sync)
 
     def allow_reading(self, allowed):

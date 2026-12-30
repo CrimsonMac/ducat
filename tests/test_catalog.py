@@ -45,6 +45,31 @@ class CatalogTest(unittest.TestCase):
         catalog = Catalog(condense(copy.deepcopy(RAW)))
         self.assertEqual((catalog.name("/Braton"), catalog.name("/Lotus/T4VoidRelic")), ("Braton", "T4 Void Relic"))
 
+    def test_rivens(self):
+        def value(amount, line, **more):
+            return [{"value": amount, "locTag": line, **more}, {"value": amount}]
+
+        raw = copy.deepcopy(RAW)
+        raw["dict.en"].update({"/Heat": "|val|% <DT_FIRE_COLOR>Heat", "/Ammo": "|val|% Ammo Efficiency", "/Slide": "|STAT1|% Slide",
+                               "/igni": "igni", "/pha": "pha", "/Kill": "Kill |COUNT| Enemies", "/KillOne": "Kill an Enemy",
+                               "/Hidden": "while undetected"})
+        raw["ExportWeapons"]["/Hek"] = {"name": "/Name/Braton", "parentName": "/HekBase", "omegaAttenuation": 1.2}
+        raw["ExportUpgrades"]["/Riven"] = {
+            "compatibleItems": ["/HekBase", "/Braton"],
+            "upgradeEntries": [
+                {"tag": "Fire", "prefixTag": "/igni", "suffixTag": "/pha", "upgradeValues": value(0.01, "/Heat")},
+                {"tag": "Ammo", "upgradeValues": value(-0.005, "/Ammo", reverseValueSymbol=True)},
+                {"tag": "Slide", "upgradeValues": value(0.02, "/Slide")}],
+            "availableChallenges": [{"fullName": "/T/Kill", "description": "/Kill", "singleDescription": "/KillOne",
+                                     "complications": [{"fullName": "/T/Hidden", "description": "/Hidden"}]}]}
+        catalog = Catalog(condense(raw))
+        self.assertEqual(catalog.rivens, {"/Riven": {
+            "Fire": [0.01, "|val|% Heat", "igni", "pha"], "Ammo": [0.005, "|val|% Ammo Efficiency", "", ""],
+            "Slide": [0.02, "|val|% Slide", "", ""]}})
+        self.assertEqual(catalog.riven_tasks, {"/T/Kill": ["Kill |COUNT| Enemies", "Kill an Enemy"],
+                                               "/T/Hidden": ["while undetected"] * 2})
+        self.assertEqual((catalog.name("/HekBase"), catalog.items["/Hek"]["om"]), ("Braton", 1.2))
+
     def test_spelling(self):
         catalog = Catalog(condense(copy.deepcopy(RAW), OWN))
         self.assertEqual([catalog.spell(name) for name in ("VONDAR", "NOT KNOWN", "my pet")], ["Vondar", "Not Known", "my pet"])

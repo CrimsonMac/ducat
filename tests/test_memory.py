@@ -74,6 +74,20 @@ class MemoryTest(unittest.TestCase):
         for word in ("someone", "Nonce", "12345", "abc"):
             self.assertNotIn(word, text)
 
+    def test_rivens(self):
+        card = {"compat": "/Lotus/Rifle", "lvl": 8, "lvlReq": 12, "rerolls": 3, "pol": "AP_ATTACK",
+                "buffs": [{"Tag": "WeaponCritChanceMod", "Value": 5}], "curses": []}
+        veiled = {"challenge": {"Type": "/Kill", "Progress": 2, "Required": 9, "Complication": "/Hidden"}}
+        entries = [{"ItemType": "/Riven", "UpgradeFingerprint": text, "ItemId": {"$oid": "f" * 24}}
+                   for text in (json.dumps(card), json.dumps(veiled), "{broken", "[]", '{"lvl": null}')]
+        found = memory.trim(json.loads(document(1000, 3, Upgrades=entries)))
+        self.assertEqual(found["rivens"], [
+            {"type": "/Riven", "weapon": "/Lotus/Rifle", "rank": 8, "rolls": [[["WeaponCritChanceMod", 5]], []],
+             "cycled": 3, "mastery": 12, "polarity": "AP_ATTACK"},
+            {"type": "/Riven", "task": ["/Kill", "/Hidden", 2, 9]}])
+        self.assertEqual(found["upgrades"]["/Riven"], {"0": 4})  # the unveiled one is no copy of the others
+        self.assertNotIn("f" * 24, json.dumps(found))
+
     def test_builds_and_finished_tasks(self):
         riven = {"compat": "/Lotus/Rifle", "lvl": 8, "buffs": [{"Tag": "WeaponCritChanceMod", "Value": 5}],
                  "curses": [{"Tag": "WeaponZoomFovMod", "Value": 7}]}

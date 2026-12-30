@@ -130,6 +130,49 @@ class WindowTest(unittest.TestCase):
         self.give_data(None)
         self.visit()
 
+    def test_rivens(self):
+        kind = "/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare"
+        rolls = [[["Crit", 5], ["Heat", 7]], [["New", 1]]]
+        items = {**CATALOG.items, kind: {"n": "Rifle Riven Mod", "k": "Mod", "p": "Rifle Riven Mod (Veiled)"}, "/Gun": {"n": "Braton", "k": "Primary"}}
+        stats = {kind: {"Crit": [0.02, "|val|% Critical Chance (x2 for Bows)", "crita", "cron"], "Heat": [0.01, "|val|% Heat", "igni", "pha"]}}
+        tasks = {"/Kill": ["Kill |COUNT| Enemies", "Kill an Enemy"], "/Solo": [", while alone"] * 2}
+        riven = {"type": kind, "weapon": "/Gun", "rank": 0, "rolls": rolls, "cycled": 2, "mastery": 9, "polarity": ""}
+        raw = "/Lotus/Upgrades/Mods/Randomized/RawPistolRandomMod"
+        snapshot = {**SNAPSHOT, "upgrades": {**SNAPSHOT["upgrades"], kind: {"0": 2}, raw: {"0": 3}},
+                    "builds": [["/Gun", "Eidolon", [[kind, 0, rolls]]]],
+                    "rivens": [riven, {"type": kind, "task": ["/Kill", "/Solo", 2, 9]}, {"type": kind, "task": ["/Kill", "", 0, 1]}]}
+        self.give_data(snapshot)
+        page = self.window.pages["collection"]
+        with mock.patch.multiple(CATALOG, items=items, rivens=stats, riven_tasks=tasks):
+            self.window.show_page("collection")
+            self.assertTrue(page.details.isHidden())
+            page.search.setText("braton igni")
+            self.assertEqual(page.table.shown(), 1)
+            page.table.setCurrentIndex(page.table.model().index(0, 0))
+            self.assertEqual(page.table.model().index(0, 0).data(), "Braton Ignicron")
+            app.processEvents()
+            text = self.shown(page.details)
+            for part in ("Critical Chance (x2 for Bows)", "Can roll", "Now, at rank 0", "2 times", "Eidolon", "Newer than"):
+                self.assertIn(part, text)
+            page.search.setText("")
+            page.kind.setCurrentIndex(page.kind.findData("Riven"))
+            table = page.riven_table
+            self.assertEqual((table.shown(), page.count.text(), page.which.isEnabled()), (4, "4 Rivens", False))
+            self.assertEqual([table.model().index(0, i).data() for i in (0, 2)], ["Braton Ignicron", "0"])
+            veiled = {table.model().index(i, 1).data() for i in range(1, 4)}
+            self.assertEqual(veiled, {"Veiled. Kill 9 Enemies, while alone (2 of 9 done)", "Veiled. Kill an Enemy",
+                                      "Veiled, challenge not revealed yet"})
+            for i in range(4):
+                table.setCurrentIndex(table.model().index(i, 0))
+            page.search.setText("critical heat")  # as on the card, not only as in the table
+            self.assertEqual(table.shown(), 1)
+            page.kind.setCurrentIndex(0)
+            self.controller.snapshot = SNAPSHOT  # read by an older version
+            self.controller._rebuild()
+            page.kind.setCurrentIndex(page.kind.findData("Riven"))
+            self.assertIn("again", page.count.text())
+        self.assertEqual(self.errors, [])
+
     def test_every_page_with_everything(self):
         self.give_data()
         self.visit()

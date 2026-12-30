@@ -1,6 +1,6 @@
 import unittest
 
-from ducat.game.log import GameStarted, LogParser, Mission, ScoreScreen, Sync
+from ducat.game.log import SELF, GameStarted, LogParser, Mission, ScoreScreen, Sync, Trouble
 
 HEADER = "0.157 Sys [Diag]: Current time: Thu Dec 24 13:11:39 2026 [UTC: Thu Dec 24 11:11:39 2026]"
 FISSURE = """\
@@ -161,6 +161,27 @@ info={
         missions = [e for e in run(HEADER, first, moved.split("\n", 2)[1], back, moved.replace("SetSquad", "").replace("\n30", "\n50"))
                     if isinstance(e, Mission)]
         self.assertEqual([(m.result, m.seconds) for m in missions], [("done", 90)])
+
+    def test_changes_of_host_are_counted_once(self):
+        def changes(text):
+            started, *found = run(HEADER, text)
+            return [(round(e.time - started.time), e.who) for e in found if isinstance(e, Trouble)]
+
+        # What each looks like in the game's log: as the new host, as someone who follows, and before a mission.
+        self.assertEqual(changes("""\
+100.0 Net [Info]: MatchingService::SetSquadMigrating(1)
+100.0 Game [Info]: HOST MIGRATION: local client Tenno selected as the new host
+100.0 Net [Info]: MatchingService::SetSquadMigrating(1)
+101.0 Net [Info]: MatchingService::SetSquadMigrating(0)
+200.0 Net [Info]: MatchingService::SetSquadMigrating(1)
+200.1 Net [Info]: MatchingService::SetSquadMigrating(0)
+300.0 Game [Info]: ClientImpl::InitializeSquadMigration(new host: 1, in gameplay:0)
+300.0 Net [Info]: MatchingService::SetSquadMigrating(1)"""), [(100, ""), (200, ""), (300, SELF)])
+        # After a bounty everybody gets a hub to themselves.
+        self.assertEqual(changes("""\
+100.0 Script [Info]: EidolonMP.lua: EIDOLONMP: ForceSeamlessHostMigration
+100.0 Net [Info]: MatchingService::SetSquadMigrating(1)
+100.1 Net [Info]: MatchingService::SetSquadMigrating(0)"""), [])
 
     def test_garbled_lines(self):
         self.assertEqual(run(".3913.338 Sys [Info]: SyncOnInventoryResults, body size=1", "\x00\xff return to ship: initial sync"), [])

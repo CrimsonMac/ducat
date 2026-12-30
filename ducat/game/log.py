@@ -19,7 +19,7 @@ INTERESTING = re.compile(
     rb"|Set squad mission|Client loaded \{|OnStateStarted, mission type|gets reward /"
     rb"| was downed by |EndOfMatch\.lua: (?:Mission |Initialize|DbUpdateComplete)|return to ship: initial sync"
     rb"|UpdateSquadConnection: connection to |JoinSquadSessionCallback|MatchingService::HostSquadSession"
-    rb"|InitializeSquadMigration|SetSquadMigrating\(1\)|AddSquadMember: |RemoveSquadMember: "
+    rb"|InitializeSquadMigration|SetSquadMigrating\(1\)|ForceSeamlessHostMigration|AddSquadMember: |RemoveSquadMember: "
     rb"|with MissionInfo:|OnAgentCreated |MISSION_REWARD_CREDITS|persistent enemy| - new avatar: Tenno| with suit: "
     rb"|\]: /Lotus/Powersuits/\w+/\w+\s*$"
 )
@@ -45,6 +45,9 @@ DOWNED = re.compile(
     r"(?P<who>.+?) was downed by (?P<damage>[\d,]+)(?: / [\d,]+)? damage"
     r"(?: from (?:an? )?(?:level (?P<level>\d+) )?(?P<source>.+?))?(?: using an? (?P<weapon>\S+))?\s*$"
 )
+
+
+SAME_MOVE = 10  # seconds in which several lines are about one change of host
 
 
 @dataclass
@@ -153,6 +156,7 @@ class LogParser:
         self._avatars = set()  # the player's own
         self._spawned = 0
         self._moving = False  # the squad is moving to another host in the middle of the mission
+        self._moved = self._parted = float("-inf")  # when it last did, and when everyone last went their own way
 
     def feed(self, raw):
         """Events from one raw log line."""
@@ -206,11 +210,16 @@ class LogParser:
                 self._avatars.add(avatar)
         elif "SquadMember: " in text:
             self._count(text)
+        elif "ForceSeamlessHostMigration" in text:
+            self._parted = now
         elif "SetSquadMigrating" in text:
-            self._moving = bool(self.active)
-        elif "InitializeSquadMigration" in text:
+            # After a bounty everyone gets a copy of the hub to themselves, which is no change of host.
+            if now - self._parted > 1:
+                self._moving = bool(self.active)
+                return self._new_host(now, "")
+        elif "InitializeSquadMigration" in text:  # comes first, but only in some cases
             self.host = SELF if "new host: 1" in text else ""
-            return [self._trouble(now, "migration", self.host)]
+            return self._new_host(now, self.host)
         elif "UpdateSquadConnection" in text:
             return self._timed_out(now, text)
         elif "OnStateStarted, mission type" in text:
@@ -258,6 +267,10 @@ class LogParser:
     def _trouble(self, now, kind, who):
         place = self.active or Mission("")
         return Trouble(now, kind, who, place.node, place.name)
+
+    def _new_host(self, now, who):
+        again, self._moved = now - self._moved < SAME_MOVE, now
+        return [] if again else [self._trouble(now, "migration", who)]
 
     def _timed_out(self, now, text):
         found = TIMED_OUT.search(text)

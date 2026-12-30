@@ -14,7 +14,9 @@ from ducat.data import armory, arsenal, baro, catalog, fetch, frames, prices, wo
 def items():
     data = catalog.load()
     return {"items": len(data.items) > 5000, "relics": len(data.relics) > 1000, "relic drops": len(data.drops) > 20,
-            "sets": len(data.sets) > 100, "mission nodes": len(data.nodes) > 200, "Nightwave tasks": len(data.acts) > 50}
+            "sets": len(data.sets) > 100, "mission nodes": len(data.nodes) > 200, "Nightwave tasks": len(data.acts) > 50,
+            "Rivens": len(data.rivens) == 7 and all(line for tags in data.rivens.values() for _, line, _, _ in tags.values()),
+            "Riven challenges": len(data.riven_tasks) > 40 and all(map(all, data.riven_tasks.values()))}
 
 
 def sales():

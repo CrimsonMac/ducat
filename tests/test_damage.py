@@ -11,6 +11,7 @@ from ducat.core.modes import modes_of, perk_bonuses, stances_for
 from ducat.data.armory import Armory
 from ducat.data.arsenal import (
     CARD_ONLY, Arsenal, effects_at, fill_in, read_arcanes, read_attacks, read_effects, read_mods, read_weapons)
+from ducat.data.catalog import Catalog
 from ducat.data.official import unpack
 from ducat.data.cards import EFFECTS, LEFT_OUT, NEEDS, set_bonuses
 
@@ -483,6 +484,45 @@ class RivenTest(unittest.TestCase):
         self.assertAlmostEqual(riven.stats([[damage, zoom], []], 8, values, 0.5)[0][1], 1.65 * 0.99 / 2, places=3)
         self.assertGreater(riven.stats([[["WeaponAmmoEfficiency", middle], zoom], []], 8, values, 1)[0][1], 0)
         self.assertEqual(riven.family({"slot": "Primary", "fits": ["PRIMARY", "Shotgun"]}), "Shotgun")
+
+    def test_cards(self):
+        """Three Rivens whose cards in the game are known."""
+        shown = {
+            "Croni-visitio": (
+                1.1, [["Damage", 0.0183, "visi", "ata", 40881867, "+154.2%"], ["Shock", 0.01, "vexi", "tio", 176959, "+83.5%"],
+                      ["Speed", 0.0061, "croni", "dra", 257573658, "+53.7%"]],
+                [["Puncture", 0.0133, "insi", "cak", 400514956, "-96.2%"]]),
+            "Feva-concido": (
+                1, [["Reload", 0.005555, "feva", "tak", 1031084030, "+40.9%"], ["Flight", 0.01, "conci", "nak", 979115818, "+73.1%"],
+                    ["Cold", 0.01, "geli", "do", 287446961, "+64.4%"]], []),
+            "Hexa-vexitin": (
+                1.3, [["Shock", 0.01, "vexi", "tio", 258268665, "+104%"], ["Magazine", 0.005555, "arma", "tin", 57385833, "+55.5%"],
+                      ["Status", 0.01, "hexa", "dex", 590970762, "+110.8%"]],
+                [["Ammo", 0.00555, "ampi", "bin", 462255655, "-48%"]])}
+        for name, (disposition, bonuses, drawbacks) in shown.items():
+            catalog = Catalog({"items": {"/Gun": {"n": "Gun", "om": disposition}, "/Kind": {"n": "Rifle Riven Mod"}}, "recipes": {},
+                               "relics": {}, "sets": {}, "nodes": {}, "kinds": {}, "rivens": {"/Kind": {
+                                   tag: [base, f"|val|% {tag}", start, end] for tag, base, start, end, _, _ in bonuses + drawbacks}}})
+            entry = {"type": "/Kind", "weapon": "/Gun", "rank": 8, "cycled": 0, "mastery": 8, "polarity": "AP_TACTIC",
+                     "rolls": [[[stat[0], stat[4]] for stat in side] for side in (bonuses, drawbacks)]}
+            card = riven.read(0, entry, catalog, [("/Gun", "A"), ("/Modular", "B")])
+            self.assertEqual((card.title, card.polarity, card.used), (f"Gun {name}", "Naramon", [("Gun", "A"), ("Gun", "B")]))
+            self.assertEqual([(s.text, s.drawback) for s in card.stats],
+                             [(f"{s[5]} {s[0]}", s in drawbacks) for s in bonuses + drawbacks])
+            unranked = riven.read(0, {**entry, "rank": 0}, catalog)
+            self.assertEqual([s.best for s in unranked.stats], [s.text for s in card.stats])
+            self.assertNotEqual(unranked.stats[0].text, card.stats[0].text)
+        self.assertEqual((card.stats[0].low, card.stats[0].high), ("+98.7%", "+120.7%"))
+        self.assertEqual(card.summary, "+104% Shock, +55% Magazine, +111% Status, -48% Ammo")
+        entry["rolls"][0][0] = ["WeaponBrandNewMod", 5]
+        card = riven.read(0, entry, catalog)
+        self.assertEqual((card.title, card.stats[0].text), ("Gun", "Brand New"))
+
+    def test_other_units(self):
+        for line, amount, text in (("|val| Damage to Corpus", 0.483, "×1.48 Damage to Corpus"), ("|val| Range", 2.21, "+2.2 Range"),
+                                   ("|val| Damage to Corpus", -0.39, "×0.61 Damage to Corpus"), ("|val|s Combo", -4, "-4s Combo"),
+                                   ("|val|% Weapon Recoil", -0.85, "-85% Weapon Recoil")):
+            self.assertEqual(riven.written(line, amount), text)
 
     def test_effects(self):
         # Elements combine from the last line up.

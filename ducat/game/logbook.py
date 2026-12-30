@@ -74,6 +74,9 @@ RULES = (
          lambda m, _: f"Joined the squad of {m[1]}"),
     Rule("Squad", ("initializesquadmigration",), r"InitializeSquadMigration\(new host: (\d)",
          lambda m, _: "The squad is moving to another host" + (": you" if m[1] == "1" else "")),
+    Rule("Squad", ("host migration: local client",),
+         r"(?i)host migration: local client (?:.*selected as the new host|trying to join new host: (.+?)\s*$)",
+         lambda m, _: f"The new host is {m[1] or 'you'}"),
     Rule("Inventory", ("oninventoryresults, body size",), r"OnInventoryResults, body size=(\d+)",
          lambda m, _: f"Inventory downloaded ({int(m[1]) / 1e6:.2f} MB)"),
     # Sorted, but not worth a sentence.

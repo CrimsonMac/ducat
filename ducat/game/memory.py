@@ -123,11 +123,24 @@ def synced_at(document):
         return 0
 
 
-def rank_of(entry):
+def fingerprint(entry):
+    """What is particular to one copy of a mod: its rank, or the stats of a Riven."""
     try:
-        return int(json.loads(entry.get("UpgradeFingerprint") or "{}").get("lvl", 0))
-    except (ValueError, TypeError, AttributeError):
+        found = json.loads(entry.get("UpgradeFingerprint") or "{}")
+        return found if isinstance(found, dict) else {}
+    except (ValueError, TypeError):
+        return {}
+
+
+def whole(value):
+    try:
+        return int(value)
+    except (ValueError, TypeError):
         return 0
+
+
+def rank_of(entry):
+    return whole(fingerprint(entry).get("lvl"))
 
 
 def when(value):
@@ -163,13 +176,30 @@ def finished_tasks(document):
 
 def riven_of(entry):
     """[[tag, value], ...] for the bonuses and for the drawbacks of an unveiled Riven, or None."""
-    try:
-        print_ = json.loads(entry.get("UpgradeFingerprint") or "{}")
-        if "buffs" not in print_:
-            return None
-        return [[[s["Tag"], s["Value"]] for s in print_.get(side) or ()] for side in ("buffs", "curses")]
-    except (ValueError, TypeError, KeyError, AttributeError):
+    found = fingerprint(entry)
+    if "buffs" not in found:
         return None
+    try:
+        return [[[s["Tag"], s["Value"]] for s in found.get(side) or ()] for side in ("buffs", "curses")]
+    except (TypeError, KeyError):
+        return None
+
+
+def rivens(document):
+    """Every Riven: its stats, or while it is veiled the challenge as [what, on which condition, done, needed]."""
+    found = []
+    for entry in document.get("Upgrades") or ():
+        card, rolls = fingerprint(entry), riven_of(entry)
+        task = card.get("challenge")
+        if rolls:
+            found.append({"type": entry.get("ItemType", ""), "weapon": card.get("compat") or "", "rank": rank_of(entry),
+                          "rolls": rolls, "cycled": whole(card.get("rerolls")), "mastery": whole(card.get("lvlReq")),
+                          "polarity": card.get("pol") or ""})
+        elif isinstance(task, dict):
+            found.append({"type": entry.get("ItemType", ""), "task": [
+                task.get("Type") or "", task.get("Complication") or "", whole(task.get("Progress")),
+                whole(task.get("Required"))]})
+    return found
 
 
 def configurations(document, section):
@@ -259,7 +289,7 @@ def trim(document):
             ranks["0"] = ranks.get("0", 0) + count
     for entry in document.get("Upgrades") or ():
         path = entry.get("ItemType", "")
-        if path:
+        if path and not riven_of(entry):  # no two of those are the same, so they are not counted
             ranks, rank = out["upgrades"].setdefault(path, {}), str(rank_of(entry))
             ranks[rank] = ranks.get(rank, 0) + 1
     out["affinity"] = {e["ItemType"]: e.get("XP", 0) for e in document.get("XPInfo") or () if "ItemType" in e}
@@ -271,6 +301,7 @@ def trim(document):
     out["tasks"] = finished_tasks(document)
     out["builds"] = equipped_builds(document)
     out["outfits"] = outfits(document)
+    out["rivens"] = rivens(document)
     out["evolutions"] = evolutions(document)
     out["mastery_rank"] = document.get("PlayerLevel", 0)
     out["credits"] = document.get("RegularCredits", 0)

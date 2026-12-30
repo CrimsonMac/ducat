@@ -30,7 +30,7 @@ OWN_NAMED = ("ExportCustoms", "ExportFlavour", "ExportGear", "ExportKeys", "Expo
 NAMES = {"/Lotus/Types/BoosterPacks/BaroTreasureBox": "Void Surplus",
          "/Lotus/Types/Keys/MummyQuestKeyBlueprint": "Sands of Inaros Blueprint"}
 DAY = 86400
-FORMAT = 5
+FORMAT = 6
 
 QUALITY = {"VPQ_BRONZE": "Intact", "VPQ_SILVER": "Exceptional", "VPQ_GOLD": "Flawless", "VPQ_PLATINUM": "Radiant"}
 QUALITIES = {"Bronze": "VPQ_BRONZE", "Silver": "VPQ_SILVER", "Gold": "VPQ_GOLD", "Platinum": "VPQ_PLATINUM"}
@@ -94,6 +94,31 @@ def fill_in(raw, own):
                                            for r in rewards]]
 
 
+def without_codes(text):
+    return " ".join(re.sub(r"<\w+>", "", text).split())
+
+
+def read_rivens(upgrades, text):
+    """({kind of Riven: {stat: [base value, its line on the card, start of a name, end of a name]}},
+    {challenge or condition: [its text, its text when once is enough]})"""
+    stats, tasks = {}, {}
+    for path, r in upgrades.items():
+        if not r.get("availableChallenges"):
+            continue  # the random bonus of a Kuva or Tenet weapon is stored in the same way
+        for entry in r.get("upgradeEntries") or ():
+            values = entry.get("upgradeValues")
+            if values:
+                line = without_codes(text.get(values[0].get("locTag"), "")).replace("|STAT1|", "|val|")
+                base = values[0]["value"] * (-1 if values[0].get("reverseValueSymbol") else 1)
+                stats.setdefault(path, {})[entry["tag"]] = [
+                    base, line, text.get(entry.get("prefixTag"), ""), text.get(entry.get("suffixTag"), "")]
+        for task in r.get("availableChallenges") or ():
+            for e in (task, *task.get("complications", ())):
+                many = without_codes(text.get(e.get("description"), ""))
+                tasks[e["fullName"]] = [many, without_codes(text.get(e.get("singleDescription"), "")) or many]
+    return stats, tasks
+
+
 def condense(raw, own=None):
     if own:
         fill_in(raw, own)
@@ -122,9 +147,15 @@ def condense(raw, own=None):
                 kind = "Weapon part"
             add(path, r.get("name"), kind or "Other", m=1 if counts else 0,
                 cap=r.get("maxLevelCap"), mr=r.get("masteryReq"), d=r.get("primeSellingPrice"),
-                frame=1 if source != "ExportWeapons" else 0)
+                frame=1 if source != "ExportWeapons" else 0, om=r.get("omegaAttenuation"))
 
     names = dict(NAMES)
+    # Some Rivens name a weapon that is not in the game itself, only versions of it.
+    wanted = {path for r in raw["ExportUpgrades"].values() for path in r.get("compatibleItems", ()) if path not in items}
+    for path, r in raw["ExportWeapons"].items():
+        base = r.get("parentName")
+        if base in wanted and path in items:
+            names[base] = min(names.get(base) or items[path]["n"], items[path]["n"], key=len)
     for source in NAMED:
         for path, r in raw[source].items():
             if path not in items and (name := tidy(text.get(r.get("name"), ""))):
@@ -189,7 +220,8 @@ def condense(raw, own=None):
         acts[path] = [tidy(text.get(r.get("name"), "")) or spelled(path), about, r.get("standing", 0)]
     kinds = {r["missionType"]: tidy(text.get(r.get("missionName"), ""), 1)
              for r in raw["ExportRegions"].values() if r.get("missionType")}
-    return {"format": FORMAT, "items": items, "recipes": recipes, "relics": relics, "sets": sets,
+    rivens, tasks = read_rivens(raw["ExportUpgrades"], text)
+    return {"format": FORMAT, "rivens": rivens, "riven_tasks": tasks, "items": items, "recipes": recipes, "relics": relics, "sets": sets,
             "nodes": nodes, "kinds": kinds, "names": names, "drops": drops, "acts": acts}
 
 
@@ -204,6 +236,8 @@ class Catalog:
         self.drops = data.get("drops", {})
         self.names = data.get("names", {})  # of things that are not in items
         self.acts = data.get("acts", {})
+        self.rivens = data.get("rivens", {})
+        self.riven_tasks = data.get("riven_tasks", {})
         self.made_by = {}
         self._spelling = {}
         for blueprint, recipe in self.recipes.items():

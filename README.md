@@ -18,7 +18,7 @@ There is no overlay, no account and no browser engine. It sits in the tray and w
 
 - **Today.** A short list of what is worth doing now: the best relic for a fissure that is open, items waiting in the Foundry, gear you have every part for, spares worth selling, and Baro Ki'Teer. Each tip says why. Beside it are the open fissures and a checklist of daily, weekly and Nightwave tasks with the time left.
 - **Goals.** Pick something you want to build. Ducat shows which parts are missing, which of your relics can hold them, which missions drop the other relics, and what buying the parts costs.
-- **Collection.** Everything you own, searchable, with prices, trends, ducats and how many are sold a day. **Spare** shows only copies you can sell; parts still needed for something you have not mastered are held back.
+- **Collection.** Everything you own, searchable, with prices, trends, ducats and how many are sold a day. **Spare** shows only copies you can sell; parts still needed for something you have not mastered are held back. **Rivens** lists every Riven with its stats, and the challenge of those that are still veiled.
 - **Relics.** Your relics ranked by the parts you still need and the platinum an average run brings.
 - **Mastery.** What is missing, ready to build, not at max rank or mastered. Select an item to see its parts, what you have, and which of your relics contain the rest.
 - **Baro.** What Baro Ki'Teer sells now, which of it you miss, what sells on for good platinum, and when he brought each thing before, back to his first visits.
@@ -83,7 +83,9 @@ Start Ducat and press **Connect inventory** on the Today page. Then start Warfra
 
 **Baro.** "Why buy it" puts gear you need for mastery first, then mods you do not have, then things that sell on for at least 12 platinum per 100 ducats and find buyers. Whether you own a cosmetic is known after the game's next inventory download. The list of his earlier visits is updated from time to time; what he sells now always comes from the game itself.
 
-**Connection.** "Host lost" means the host stopped answering for 20 seconds. "Host changes" also counts hosts who simply left. Sessions show up from the first log Ducat has read; import older logs to add theirs.
+**Connection.** "Host lost" means the host stopped answering for 20 seconds. "Host changes" also counts hosts who simply left, but not the end of a bounty, when the game sends everyone to a hub of their own. Sessions show up from the first log Ducat has read; import older logs to add theirs.
+
+**Rivens.** Choose **Rivens** in the list of types on the Collection page. The table shows the stats a Riven has at rank 8, so that you can compare them; select one to see its card with the exact numbers, what each stat could have rolled, and the builds that use it. The search finds stats too: `burston multishot`. Prices are not shown, because no two Rivens are the same.
 
 **Kept logs.** They are kept while Ducat runs, up to 500 MB, and the oldest are deleted first. Change that under **Settings → Game log**. Logs contain the names and internet addresses of people you played with, so think twice before you share one.
 
@@ -129,7 +131,7 @@ Digital Extremes does not approve third-party tools. Its position is that you us
 
 What it does:
 - opens the game's memory **read-only**, for a moment, after the log says a new inventory has arrived or the score screen has opened;
-- keeps item names, counts, ranks, experience, mastery rank, currencies, Foundry timers, the mods and evolutions on your weapons, which cosmetics you own and which daily and weekly missions are done, and drops the rest of the data;
+- keeps item names, counts, ranks, experience, mastery rank, currencies, Foundry timers, the mods and evolutions on your weapons, your Rivens, which cosmetics you own and which daily and weekly missions are done, and drops the rest of the data;
 - keeps what the score screen shows about each player: name, gear, kills and the other figures.
 
 What it does not do:
@@ -177,11 +179,12 @@ Run the tests with `python3 -m unittest discover -s tests -t .`
 
 ## Compatibility and testing
 
-Version 0.9.2 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages. Every change is tested automatically on Ubuntu and Windows.
+Version 0.10.0 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages. Every change is tested automatically on Ubuntu and Windows.
 
 - The log reader was tested on logs from real sessions.
 - The inventory reader works with the game itself, on the system above. Sorting out which tasks are done and which mods are on your weapons was checked with that inventory too.
 - The score screen was read from the game itself, at the end of missions and opened from the menu, on the system above.
+- The stats and names of Rivens were checked against three cards from the game. They have not been compared with a whole collection yet.
 - The damage calculator follows the formulas of the Warframe wiki and reproduces its examples, and hits that players measured with Incarnon weapons. **Whole builds have not been compared with the game yet**, and neither have kill times.
 - The stats of Warframes follow the formulas of the Warframe wiki too and reproduce its examples. They have not been compared with the Arsenal in the game yet.
 - Not documented, so assumed: how fast beams reach full damage (evenly over 0.6 s), how long heavy attacks take after the wind-up (half a second), and that crits and weak points count on Overguard. Bosses that limit the damage they take are not in the list of enemies.
