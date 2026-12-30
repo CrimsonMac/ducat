@@ -17,6 +17,19 @@ def show_in_folder(path):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
 
 
+def show_log(controller, parent, opened=None):
+    """Show a log, normally the current one, in its folder, wherever that is by now."""
+    path = opened or controller.log_path
+    if not opened and not (path and path.exists()):
+        controller.open_log()  # the game may have been installed or moved since
+        path = controller.log_path
+    if path and path.exists():
+        show_in_folder(path)
+    else:
+        QMessageBox.warning(parent, "No log", f"{path} is not there any more." if path else
+                            "Warframe's log was not found. Choose it in Settings.")
+
+
 def save_log(controller, parent, source=None):
     """Copy a log, normally the current one, to the downloads folder and say where it went."""
     if not (source or controller.log_path):

@@ -27,7 +27,7 @@ There is no overlay, no account and no browser engine. It sits in the tray and w
 - **Statistics.** Time, success and platinum per hour by mission type, week by week, plus your relic rewards and what downs you most.
 - **Connection.** For every session: how often the host stopped answering, squadmates you lost as host, and host changes, with the time and the mission. It also counts them by host.
 - **Damage.** Pick a weapon, its mods and an enemy, and see how long a kill takes on weak points and on the body, for every way the weapon can attack, Incarnon forms and melee stances included. Below that, the page takes the build apart: what multiplies what, which mod adds how much, what gets in the way of what, and where the damage comes from. The builds on your own weapons are loaded from your inventory.
-- **Log.** The game's log with the important lines in plain words, as it is being written, from an earlier session or from a file. Search it, filter by topic, or show only warnings and errors. One button saves a copy to your downloads folder. The game erases its log at every launch, so Ducat keeps a compressed copy of each session.
+- **Log.** The game's log with the important lines in plain words, as it is being written, from an earlier session or from a file. Search it, filter by topic, or show only warnings and errors. One button saves a copy to your downloads folder. The game erases its log at every launch, so Ducat keeps a compressed copy of each session, and saves one after every Arbitration.
 - **Real prices.** Prices come from completed sales and are capped at what the item is generally offered for, so neither an absurd listing nor an absurd trade decides them. What hardly sells is not suggested for selling.
 - **Notifications**, if you turn them on: a finished Foundry item, Baro Ki'Teer's arrival, or a fissure for a relic that can help one of your goals.
 - **Updates itself** with one button, on Linux and Windows.
@@ -87,6 +87,10 @@ Start Ducat and press **Connect inventory** on the Today page. Then start Warfra
 
 **Kept logs.** They are kept while Ducat runs, up to 500 MB, and the oldest are deleted first. Change that under **Settings → Game log**. Logs contain the names and internet addresses of people you played with, so think twice before you share one.
 
+**Arbitrations.** When one is over, Ducat saves the log as it is then, whether or not you keep the logs of whole sessions. These copies are compressed too, are never deleted by Ducat, and can be opened from the list on the Log page. A mission of over an hour can take more than 15 MB. **Save a copy** turns one back into a plain `.log` for other programs. To stop this, untick **Save the log after every Arbitration** in Settings.
+
+**Finding the log.** **Open folder** on the Log page shows the log you are looking at in your file manager, whether it is the game's own or a saved one.
+
 **Saving the log.** **Save a copy** on the Log page, in the File menu or in the tray menu puts the current log in your downloads folder as `EE-2026-12-24_21-35-10.log`, with the date and time of saving. Kept logs are saved under the time their session began.
 
 **Reading the log.** **Highlights** shows the lines Ducat can explain. Select one and press **Show the lines around it** to see what else happened at that moment.
@@ -116,6 +120,7 @@ Files:
 | Settings | `~/.config/ducat` | `%APPDATA%\Ducat` |
 | Last inventory and mission history | `~/.local/share/ducat` | `%LOCALAPPDATA%\Ducat` |
 | Kept logs | `~/.local/share/ducat/logs` | `%LOCALAPPDATA%\Ducat\logs` |
+| Logs of Arbitrations | `~/.local/share/ducat/logs/arbitrations` | `%LOCALAPPDATA%\Ducat\logs\arbitrations` |
 | Downloaded item data and prices | `~/.cache/ducat` | `%LOCALAPPDATA%\Ducat\cache` |
 
 ## Is it safe?
@@ -172,11 +177,11 @@ Run the tests with `python3 -m unittest discover -s tests -t .`
 
 ## Compatibility and testing
 
-Version 0.9.1 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages. Every change is tested automatically on Ubuntu and Windows.
+Version 0.9.2 is an early version. It is developed on CachyOS with KDE Plasma 6 and Steam from the distribution's packages. Every change is tested automatically on Ubuntu and Windows.
 
 - The log reader was tested on logs from real sessions.
 - The inventory reader works with the game itself, on the system above. Sorting out which tasks are done and which mods are on your weapons was checked with that inventory too.
-- The score screen was read from the game itself, opened from the menu after a mission. **Reading it right at the end of a mission has not been tried yet.**
+- The score screen was read from the game itself, at the end of missions and opened from the menu, on the system above.
 - The damage calculator follows the formulas of the Warframe wiki and reproduces its examples, and hits that players measured with Incarnon weapons. **Whole builds have not been compared with the game yet**, and neither have kill times.
 - The stats of Warframes follow the formulas of the Warframe wiki too and reproduce its examples. They have not been compared with the Arsenal in the game yet.
 - Not documented, so assumed: how fast beams reach full damage (evenly over 0.6 s), how long heavy attacks take after the wind-up (half a second), and that crits and weak points count on Overguard. Bosses that limit the damage they take are not in the list of enemies.

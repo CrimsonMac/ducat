@@ -1,5 +1,6 @@
 """Opens every page, with and without data, the way a user would."""
 
+import gzip
 import os
 import sys
 import tempfile
@@ -12,7 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QIcon
-from PyQt6.QtWidgets import QApplication, QLabel
+from PyQt6.QtWidgets import QApplication, QLabel, QPushButton
 
 from ducat import controller as controller_module
 from ducat.app import Tray
@@ -25,6 +26,7 @@ from ducat.data.fetch import Offline
 from ducat.data.frames import Frames
 from ducat.data.world import Fissure, World
 from ducat.game.log import Death, Mission, Trouble, read_log
+from ducat.ui import files
 from ducat.ui.pages import PAGES, baro, builds, damage
 from ducat.ui.riven import RivenDialog
 from ducat.ui.settings import SettingsDialog
@@ -274,6 +276,34 @@ class WindowTest(unittest.TestCase):
         self.spin(lambda: len(page.book) == lines + 1)
         self.controller.set_keep_logs(True)  # turned on in the middle of a session
         self.spin(lambda: b"not kept" in read_log(self.controller.keeper.path))
+        self.assertEqual(self.errors, [])
+
+    def test_opening_the_folder_of_a_log(self):
+        self.window.show_page("log")
+        page = self.window.pages["log"]
+        button = next(b for b in page.findChildren(QPushButton) if b.text() == "Open folder")
+        saved = self.controller.keeper.arbitrations / "EE-2026-12-30_03-15-46_Arbitration_Mot.log.gz"
+        with mock.patch.object(files, "show_in_folder") as show, mock.patch.object(files.QMessageBox, "warning") as warn:
+            button.click()
+            show.assert_called_with(self.log)
+            # The game was moved while Ducat runs, and its log is looked for again.
+            moved = self.folder / "elsewhere" / "EE.log"
+            moved.parent.mkdir()
+            self.log.rename(moved)
+            self.config["log_path"] = str(moved)
+            button.click()
+            show.assert_called_with(moved)
+            saved.parent.mkdir(parents=True)
+            saved.write_bytes(gzip.compress(moved.read_bytes()))
+            self.controller.keeper.changed.emit()
+            page.which.setCurrentIndex(page.which.findText(", Mot", Qt.MatchFlag.MatchEndsWith))
+            self.spin(lambda: page.book)
+            button.click()
+            show.assert_called_with(saved)
+            warn.assert_not_called()
+            saved.unlink()
+            button.click()
+            warn.assert_called_once()
         self.assertEqual(self.errors, [])
 
     def test_builds_from_the_inventory(self):

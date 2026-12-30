@@ -135,6 +135,33 @@ info={
         self.assertEqual([(s.names, s.node) for s in screens], [(["Tenno"], ""), (["Tenno", "Friend"], "SolNode401")])
         self.assertEqual((screens[0].started, screens[1].started), (0, found[-1].started))
 
+    def test_a_new_host_goes_on_with_the_same_mission(self):
+        first = """\
+13.0 Sys [Info]: Logged in Tenno
+90.0 Net [Info]: AddSquadMember: Friend, mm=2, squadCount=2
+100.0 Script [Info]: ThemedSquadOverlay.lua: Cached mission name=Fortuna (Venus) (SolarisUnitedHub1)
+110.0 Game [Info]: OnStateStarted, mission type=MT_LANDSCAPE
+200.0 Script [Info]: EndOfMatch.lua: Mission Succeeded"""
+        moved = """\
+300.0 Script [Info]: ThemedSquadOverlay.lua: Cached mission name=Orb Vallis (Venus) (SolNode129)
+301.0 Net [Info]: MatchingService::SetSquadMigrating(1)
+301.1 Net [Info]: MatchingService::SetSquadMigrating(0)
+301.2 Net [Info]: MatchingService::HostSquadSession
+301.3 Script [Info]: ThemedSquadOverlay.lua: Cached mission name=Orb Vallis (Venus) (SolNode129)
+305.0 Game [Info]: OnStateStarted, mission type=MT_LANDSCAPE"""
+        done = "400.0 Script [Info]: EndOfMatch.lua: Mission Succeeded\n401.0 Script [Info]: EndOfMatch.lua: DbUpdateComplete"
+        back = "500.0 Script [Info]: Background.lua: return to ship: initial sync"
+        *_, screen, mission = run(HEADER, first, moved, done, back)
+        self.assertEqual((mission.name, mission.result, mission.seconds, mission.mates), ("Fortuna (Venus)", "done", 290, ["Friend"]))
+        self.assertEqual((screen.started, screen.mission), (mission.started, "Fortuna (Venus)"))
+        # The round finished before the move says nothing about how it ended.
+        missions = [e for e in run(HEADER, first, moved, back) if isinstance(e, Mission)]
+        self.assertEqual([(m.result, m.seconds) for m in missions], [("left", 390)])
+        # A move on the way to the ship has nothing to do with the next mission.
+        missions = [e for e in run(HEADER, first, moved.split("\n", 2)[1], back, moved.replace("SetSquad", "").replace("\n30", "\n50"))
+                    if isinstance(e, Mission)]
+        self.assertEqual([(m.result, m.seconds) for m in missions], [("done", 90)])
+
     def test_garbled_lines(self):
         self.assertEqual(run(".3913.338 Sys [Info]: SyncOnInventoryResults, body size=1", "\x00\xff return to ship: initial sync"), [])
         self.assertEqual([e for e in run(HEADER, "1.0 Sys [Info]: OnInventoryResults, body size=") if isinstance(e, Sync)][0].size, 0)

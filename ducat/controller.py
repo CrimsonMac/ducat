@@ -15,8 +15,8 @@ from .core.history import History
 from .core.inventory import Inventory, earned, gained
 from .data import catalog, prices, world
 from .data.fetch import Offline
-from .game.keeper import Keeper, kept_logs
-from .game.log import GameStarted, Mission, ScoreScreen, Sync, Trouble, read_log
+from .game.keeper import ARBITRATION, Keeper, kept_logs
+from .game.log import GameStarted, Mission, ScoreScreen, Sync, Trouble, is_arbitration, read_log
 from .game.reader import InventoryReader, ScoreReader
 from .game.watch import LogWatcher
 from .jobs import Jobs
@@ -30,6 +30,7 @@ WORLD_HIDDEN = 5 * 60 * 1000  # only with notifications for fissures or Baro
 DATA_EVERY = 6 * 3600 * 1000
 RETRY = 60 * 1000
 SNAPSHOT_FORMAT = 2
+DETAILS = 2  # raised when a new version gets more out of the kept logs: 1 in 0.8, 2 in 0.9.2
 
 
 class Controller(QObject):
@@ -153,6 +154,27 @@ class Controller(QObject):
         """Logs of earlier sessions, newest first."""
         return [kept for kept in kept_logs(self.keeper.folder) if kept.path != self.keeper.path]
 
+    def arbitration_logs(self):
+        """The logs saved after Arbitrations, newest first."""
+        return kept_logs(self.keeper.arbitrations, ARBITRATION)
+
+    def _save_arbitrations(self, events):
+        """Save the log when an Arbitration is over: once its score screen is there, or it was left without one."""
+        over = {}
+        for event in events:
+            if isinstance(event, GameStarted):
+                over.clear()  # the game has erased the log of what came before
+            elif isinstance(event, ScoreScreen) and is_arbitration(event.mission):
+                over[event.started] = event.mission
+            elif isinstance(event, Mission) and is_arbitration(event.name):
+                over[event.started] = event.name
+        if self.config["save_arbitrations"]:
+            for started, name in over.items():
+                self.keeper.save_arbitration(self.log_path, name, started)
+
+    def set_save_arbitrations(self, on):
+        self.config["save_arbitrations"] = on
+
     def set_keep_logs(self, on):
         self.config["keep_logs"] = on
         if on:
@@ -179,6 +201,7 @@ class Controller(QObject):
                 self._score = None
             self.missions_changed.emit()
         self.history.touch(self.watcher.parser.epoch, self.watcher.parser.now)
+        self._save_arbitrations(events)
         sync = None
         for event in events:
             if isinstance(event, Sync):
@@ -223,13 +246,13 @@ class Controller(QObject):
         self.jobs.run(work, finished)
 
     def _read_details(self):
-        """Once after an update from 0.7 or older: look up in the kept logs what those did not store."""
+        """Once after an update: look up in the kept logs what older versions did not store, or got wrong."""
         def finished(_, error):
             if not error:
-                self.config["mission_details"] = True
+                self.config["mission_details"] = DETAILS
                 self.missions_changed.emit()
 
-        if not self.config["mission_details"]:
+        if self.config["mission_details"] < DETAILS:
             self.import_logs([kept.path for kept in self.kept_logs()], finished)
 
     # The inventory

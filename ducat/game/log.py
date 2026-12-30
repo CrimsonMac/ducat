@@ -19,7 +19,7 @@ INTERESTING = re.compile(
     rb"|Set squad mission|Client loaded \{|OnStateStarted, mission type|gets reward /"
     rb"| was downed by |EndOfMatch\.lua: (?:Mission |Initialize|DbUpdateComplete)|return to ship: initial sync"
     rb"|UpdateSquadConnection: connection to |JoinSquadSessionCallback|MatchingService::HostSquadSession"
-    rb"|InitializeSquadMigration|AddSquadMember: |RemoveSquadMember: "
+    rb"|InitializeSquadMigration|SetSquadMigrating\(1\)|AddSquadMember: |RemoveSquadMember: "
     rb"|with MissionInfo:|OnAgentCreated |MISSION_REWARD_CREDITS|persistent enemy| - new avatar: Tenno| with suit: "
     rb"|\]: /Lotus/Powersuits/\w+/\w+\s*$"
 )
@@ -104,6 +104,7 @@ class ScoreScreen:
     names: list  # who can be on it, the player first
     started: float = 0.0
     node: str = ""
+    mission: str = ""
 
 
 @dataclass
@@ -127,6 +128,10 @@ def item_path(path):
     return path.strip().replace("/Lotus/StoreItems/", "/Lotus/", 1)
 
 
+def is_arbitration(name):
+    return " - Arbitration" in name
+
+
 def is_place(node, name):
     """Hubs load like missions but are not."""
     return not node or node.endswith("HUB") or "HUB" in node or name in ("Dojo", "Simulacrum")
@@ -147,6 +152,7 @@ class LogParser:
         self._suits = []  # Warframes loaded for the next mission
         self._avatars = set()  # the player's own
         self._spawned = 0
+        self._moving = False  # the squad is moving to another host in the middle of the mission
 
     def feed(self, raw):
         """Events from one raw log line."""
@@ -200,6 +206,8 @@ class LogParser:
                 self._avatars.add(avatar)
         elif "SquadMember: " in text:
             self._count(text)
+        elif "SetSquadMigrating" in text:
+            self._moving = bool(self.active)
         elif "InitializeSquadMigration" in text:
             self.host = SELF if "new host: 1" in text else ""
             return [self._trouble(now, "migration", self.host)]
@@ -263,7 +271,12 @@ class LogParser:
 
     def _begin(self, now, kind):
         if self.active:
-            # A host migration restarts the same mission, and some have several stages; keep counting them as one.
+            # A new host starts the same mission again, sometimes after naming it once more. It goes on, so what
+            # looked like its end was only a round of it, or the old host going away.
+            if self._moving:
+                self.pending, self._moving = None, False
+                self.active.result, self.active.ended = "", 0.0
+            # Some have several stages; keep counting them as one.
             if self.pending is None:
                 self._stage(now, kind)
                 return []
@@ -328,13 +341,13 @@ class LogParser:
             mission.result = "done" if "Succeeded" in text else "failed"
             mission.ended = now
         elif "EndOfMatch.lua: DbUpdateComplete" in text:
-            return [ScoreScreen(now, [self.player, *mission.mates], mission.started, mission.node)]
+            return [ScoreScreen(now, [self.player, *mission.mates], mission.started, mission.node, mission.name)]
         elif "return to ship" in text:
             return self._finish(mission.result or "left")
         return []
 
     def _finish(self, result):
-        mission, self.active = self.active, None
+        mission, self.active, self._moving = self.active, None, False
         mission.result = mission.result or result
         mission.ended = mission.ended or self.now
         return [mission]

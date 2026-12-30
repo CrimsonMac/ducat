@@ -55,7 +55,21 @@ class History:
                   json.dumps(m.rewards), json.dumps([[d.source, d.level, d.damage] for d in m.deaths]),
                   m.host, m.squad, json.dumps(m.details()))
                  for m in missions])
-        return self._missions() - before
+            added = self._missions() - before
+            for m in missions:
+                self._take_in(m)
+        return added
+
+    def _take_in(self, mission):
+        """Versions before 0.9.2 stored what came after a change of host as a mission of its own."""
+        for part in self.db.execute("SELECT * FROM missions WHERE started > ? AND started < ?",
+                                    (int(mission.started), int(mission.ended))).fetchall():
+            for column in ("gains", "earned", "score"):
+                if part[column] not in (None, "{}"):
+                    self.db.execute(f"UPDATE missions SET {column} = ? WHERE started = ? AND node = ?"
+                                    f" AND COALESCE({column}, '{{}}') = '{{}}'",
+                                    (part[column], int(mission.started), mission.node))
+            self.db.execute("DELETE FROM missions WHERE started = ? AND node = ?", (part["started"], part["node"]))
 
     def record(self, events):
         """Store everything worth keeping from the log. Returns how many missions are new."""

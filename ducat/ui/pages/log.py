@@ -12,7 +12,7 @@ from ...game.log import LogTail, read_log
 from ...game.logbook import TOPICS, Logbook
 from ...text import counted, date, when
 from .. import look
-from ..files import LOGS, save_log
+from ..files import LOGS, save_log, show_log
 from ..widgets import SearchBox, choice, label, plain_table
 from .base import Page
 
@@ -126,15 +126,18 @@ class LogPage(Page):
 
         bar = QHBoxLayout()
         self.about = label(muted=True)
-        self.which = choice([], "The current log, and those of earlier sessions that Ducat kept")
+        self.which = choice([], "The current log, those of earlier sessions, and with a place behind the time those saved after Arbitrations")
         self.which.currentIndexChanged.connect(lambda: self.open_file(self.which.currentData()))
         choose = QPushButton("Open a file…")
         choose.clicked.connect(self._choose)
+        folder = QPushButton("Open folder")
+        folder.setToolTip("Show this log in your file manager")
+        folder.clicked.connect(lambda: show_log(self.controller, self.window(), self.opened_file))
         self.save = QPushButton("Save a copy")
         self.save.setToolTip("Copy this log to your downloads folder")
         self.save.clicked.connect(lambda: save_log(self.controller, self.window(), self.opened_file))
         bar.addWidget(self.about, 1)
-        for button in (self.which, choose, self.save):
+        for button in (self.which, choose, folder, self.save):
             bar.addWidget(button)
         self.box.addLayout(bar)
 
@@ -173,6 +176,7 @@ class LogPage(Page):
     def _list(self):
         """The logs to choose from."""
         options = [("Current log", "")] + [(when(k.started), str(k.path)) for k in self.controller.kept_logs()]
+        options += [(f"{when(k.started)}, {k.place.replace('-', ' ')}", str(k.path)) for k in self.controller.arbitration_logs()]
         shown = str(self.opened_file or "")
         if shown not in [path for _, path in options]:
             options.append((self.opened_file.name, shown))

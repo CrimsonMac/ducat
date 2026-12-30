@@ -58,9 +58,8 @@ class SettingsDialog(QDialog):
         self.found = label(wrap=True)
         group.addWidget(self.found)
         self._show_log()
-        self._check(group, "Keep the logs of earlier sessions", config["keep_logs"], controller.set_keep_logs)
         row = QHBoxLayout()
-        row.addWidget(label("Delete the oldest ones above:"))
+        self._check(row, "Keep the logs of earlier sessions, up to", config["keep_logs"], controller.set_keep_logs)
         size = QSpinBox()
         size.setRange(50, 20_000)
         size.setSingleStep(50)
@@ -74,6 +73,8 @@ class SettingsDialog(QDialog):
         show.clicked.connect(self._show_kept)
         row.addWidget(show)
         group.addLayout(row)
+        self._check(group, "Save the log after every Arbitration", config["save_arbitrations"],
+                    controller.set_save_arbitrations, "Kept apart from the others and never deleted.")
 
         group = self._group(box, "Notifications")
         self._check(group, "Foundry items are finished", config["notify_foundry"], partial(controller.set_notify, "foundry"))

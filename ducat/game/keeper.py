@@ -2,11 +2,14 @@
 
 It is handed the bytes Ducat reads anyway, so the last lines before a crash or a
 relaunch are kept too. Each batch is added to the file as a gzip member of its own.
+
+The log as it was after an Arbitration is saved apart from these, and never deleted.
 """
 
 import gzip
 import os
 import re
+import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,6 +20,7 @@ from .log import LogParser, read_log
 
 NAME = "EE-%Y-%m-%d_%H-%M-%S"
 KEPT = re.compile(r"(EE-\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d)\.log\.gz")
+ARBITRATION = re.compile(r"(EE-\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d)_Arbitration_(.+)\.log\.gz")
 BATCH = 1 << 20
 BINARY = getattr(os, "O_BINARY", 0)  # Windows would change the line endings
 WAIT = 60_000
@@ -26,18 +30,38 @@ HEAD = 1 << 16  # bytes in which the start of the session is written
 @dataclass
 class KeptLog:
     path: Path
-    started: float
+    started: float  # the session, or the Arbitration
     size: int
+    place: str = ""  # of the Arbitration
 
 
-def kept_logs(folder):
+def kept_logs(folder, names=KEPT):
     """Newest first."""
     found = []
     for path in Path(folder).glob("EE-*.log.gz"):
-        name = KEPT.fullmatch(path.name)
+        name = names.fullmatch(path.name)
         if name:
-            found.append(KeptLog(path, time.mktime(time.strptime(name[1], NAME)), path.stat().st_size))
+            found.append(KeptLog(path, time.mktime(time.strptime(name[1], NAME)), path.stat().st_size, *name.groups()[1:]))
     return sorted(found, key=lambda k: -k.started)
+
+
+def create(path):
+    """Open a file for writing that only the user can read: logs name other players."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return os.open(path, os.O_WRONLY | os.O_CREAT | BINARY, 0o600)
+
+
+def compress(source, target):
+    """Write a compressed copy of a log, which can be too large to hold in memory."""
+    part = target.with_name(target.name + ".part")
+    try:
+        with open(source, "rb") as log, open(create(part), "wb") as f:
+            f.truncate()
+            with gzip.GzipFile(target.name[:-3], "wb", 6, f) as packed:
+                shutil.copyfileobj(log, packed, BATCH)
+        os.replace(part, target)
+    finally:
+        part.unlink(missing_ok=True)
 
 
 def store(path, data, whole):
@@ -53,8 +77,7 @@ def store(path, data, whole):
         else:
             mode = "wb"
     if data:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open(os.open(path, os.O_WRONLY | os.O_CREAT | BINARY, 0o600), mode) as f:
+        with open(create(path), mode) as f:
             if mode == "wb":
                 f.truncate()
             f.write(gzip.compress(data, 6))
@@ -90,6 +113,7 @@ class Keeper(QObject):
         self._buffer = []
         self._waiting = []  # finished batches: (path, bytes, whole)
         self._busy = False
+        self._saving = set()  # Arbitrations being saved
         self._timer = QTimer(self, singleShot=True, interval=WAIT)
         self._timer.timeout.connect(self._flush)
 
@@ -148,6 +172,24 @@ class Keeper(QObject):
             self._next()
 
         self.jobs.run(work, done)
+
+    @property
+    def arbitrations(self):
+        return self.folder / "arbitrations"
+
+    def save_arbitration(self, log, name, started):
+        """Keep the log as it is now, unless that was done for this mission already."""
+        place = re.sub(r"[^\w-]+", "-", name.partition(" (")[0]).strip("-")
+        target = self.arbitrations / f"{time.strftime(NAME, time.localtime(started))}_Arbitration_{place}.log.gz"
+        if target in self._saving or target.exists():
+            return
+
+        def done(_, error):
+            self._saving.discard(target)
+            self.changed.emit()
+
+        self._saving.add(target)
+        self.jobs.run(lambda: compress(log, target), done)
 
     def stop(self):
         """Write what is left, right now. The job threads have finished by then."""

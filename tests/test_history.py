@@ -90,6 +90,19 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual([(s.enemies, s.at, s.seconds) for s in missions.stages(row, CATALOG)],
                          [("Murmur, level 375–400", 0, 650), ("Dazannah, level 5", 650, 250)])
 
+    def test_missions_that_older_versions_split(self):
+        self.history.add([mission(1000, 100), mission(1200, 50), mission(1300, 50)])
+        self.history.set_gains(1200, 1260, {"/ferrite": 5}, {"credits": 9})
+        self.history.set_score(1200, "SolNode401", {"players": []})
+        self.assertEqual(self.history.add([mission(1000, 250, mates=["Friend"])]), 0)
+        later, whole = self.history.recent()
+        self.assertEqual((later["started"], later["gains"], later["score"]), (1300, {}, {}))
+        self.assertEqual((whole["started"], whole["ended"], whole["details"]), (1000, 1250, {"mates": ["Friend"]}))
+        self.assertEqual((whole["gains"], whole["earned"], whole["score"]),
+                         ({"/ferrite": 5}, {"credits": 9, "missions": 1}, {"players": []}))
+        self.assertEqual(self.history.add([mission(1000, 250), mission(1300, 50)]), 0)
+        self.assertEqual(self.history.recent()[1]["gains"], {"/ferrite": 5})
+
     def test_databases_of_older_versions(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "missions.db"

@@ -16,7 +16,7 @@ from ducat import controller as module
 from ducat.config import DEFAULTS
 from ducat.core import history
 from ducat.game import reader, watch
-from ducat.game.log import Mission, ScoreScreen
+from ducat.game.log import GameStarted, Mission, ScoreScreen
 
 from . import test_memory
 from .test_log import HEADER
@@ -167,6 +167,49 @@ class ControllerTest(unittest.TestCase):
                 controller = self.make(123)
                 controller._on_events([ScoreScreen(time.time(), ["Tester"])])
                 self.assertFalse(controller.scores._timer.isActive())
+
+    def test_the_log_is_saved_after_an_arbitration(self):
+        def write(text):
+            with self.log.open("a", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+
+        controller = self.make(None)
+        write(MISSION.replace("Hepit (Void)", "Mot (Void) - Arbitration"))
+        write("91.000 Script [Info]: EndOfMatch.lua: DbUpdateComplete\n")
+        self.wait(controller.arbitration_logs)
+        saved, = controller.arbitration_logs()
+        self.assertEqual((saved.place, saved.path.parent), ("Mot", self.data / "logs" / "arbitrations"))
+        self.assertRegex(saved.path.name, r"^EE-2026-12-2\d_\d\d-\d\d-\d\d_Arbitration_Mot\.log\.gz$")
+        whole = self.log.read_bytes()
+        self.assertEqual(module.read_log(saved.path), whole)
+        if os.name != "nt":
+            self.assertEqual(saved.path.stat().st_mode & 0o777, 0o600)
+        # Once is enough, also when Ducat reads the log again. Other missions are left out.
+        write("95.000 Game [Info]: return to ship: initial sync\n")
+        write(MISSION.replace("20.", "120.").replace("21.", "121.").replace("90.", "190.")
+              + "195.000 Game [Info]: return to ship: initial sync\n")
+        self.wait(lambda: len(controller.history.recent()) == 2)
+        controller.open_log()
+        self.wait(lambda: not controller.jobs._running)
+        self.assertEqual([k.path for k in controller.arbitration_logs()], [saved.path])
+        self.assertEqual(module.read_log(saved.path), whole)
+        self.assertEqual(len(list(saved.path.parent.iterdir())), 1)
+        # One that was left has no score screen.
+        write(MISSION.replace("Hepit (Void)", "Cinxia (Ceres) - Arbitration").replace("20.", "220.").replace("21.", "221.")
+              .partition("90.")[0] + "250.000 Game [Info]: return to ship: initial sync\n")
+        self.wait(lambda: len(controller.arbitration_logs()) == 2)
+        controller.set_save_arbitrations(False)
+        saved.path.unlink()
+        controller.open_log()
+        self.wait(lambda: not controller.jobs._running)
+        self.assertEqual([k.place for k in controller.arbitration_logs()], ["Cinxia"])
+
+    def test_the_log_of_an_arbitration_before_a_crash_is_gone(self):
+        controller = self.make(None)
+        started = time.time()
+        with mock.patch.object(controller.keeper, "save_arbitration") as save:
+            controller._on_events([Mission("Mot (Void) - Arbitration", "SolNode409", started=started), GameStarted(started + 9)])
+            save.assert_not_called()
 
     def test_importing_saved_logs(self):
         controller, results = self.make(None), []

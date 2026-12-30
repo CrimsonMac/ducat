@@ -15,6 +15,7 @@ DEFAULTS = {
     "window": {},  # size, dividers and page, as the window left them
     "keep_logs": True,
     "keep_logs_mb": 500,
+    "save_arbitrations": True,  # the log as it was after each one
     "goals": {},  # items to build: {path: how many were owned when it was added}
     "notify_foundry": False,
     "notify_baro": False,
@@ -23,7 +24,7 @@ DEFAULTS = {
     "hidden_tasks": [],
     "modded_weapons": False,  # the damage calculator lists only weapons with mods on them
     "builds": {},  # what was last entered in the damage calculator, by weapon
-    "mission_details": False,  # whether the kept logs were read again for what versions before 0.8 did not store
+    "mission_details": 0,  # what the kept logs were last read again for; see DETAILS in controller.py
 }
 
 
